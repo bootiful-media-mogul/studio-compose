@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -15,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.joshlong.mogul.client.api.Analysis
@@ -28,6 +30,7 @@ import com.joshlong.mogul.client.theme.Gutter
 import com.joshlong.mogul.client.theme.TextSize
 import com.joshlong.mogul.client.theme.palette
 import com.joshlong.mogul.client.ui.ButtonRow
+import com.joshlong.mogul.client.ui.DragHandle
 import com.joshlong.mogul.client.ui.LayoutWidth
 import com.joshlong.mogul.client.ui.Legend
 import com.joshlong.mogul.client.ui.LocalLayoutWidth
@@ -228,16 +231,21 @@ fun AnalysisPanel(modifier: Modifier = Modifier) {
     }
 }
 
-/** one highlight: the quote, under its kind and score, and why it's compelling */
+/**
+ * one highlight: the quote, under its kind and score, and why it's compelling, with a grip to drag
+ * the quote into a field, as a note's
+ */
 @Composable
 private fun HighlightItem(highlight: Highlight) {
     Column(
         Modifier.fillMaxWidth().padding(vertical = Gutter.half),
         verticalArrangement = Arrangement.spacedBy(Gutter.third),
     ) {
-        
         MogulReadOnlyField(highlight.quote, label = highlightLabel(highlight))
-        if (highlight.reason.isNotBlank())
-            Text(highlight.reason, color = palette.muted, fontSize = TextSize.sm)
+        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(Gutter.half)) {
+            DragHandle(highlight.quote, label = highlight.quote)
+            if (highlight.reason.isNotBlank())
+                Text(highlight.reason, Modifier.weight(1f), color = palette.muted, fontSize = TextSize.sm)
+        }
     }
 }

@@ -496,9 +496,6 @@ private fun NoteFields(
     onEdit: () -> Unit,
 ) {
     val done = note.done != null
-    // on a phone, or any window too thin for the panel to sit beside the page, the notes are a
-    // tab of their own with no field beside them to drop into
-    val dragged = noteAsText(note).takeIf { LocalLayoutWidth.current != LayoutWidth.Mobile }
     note.title?.takeIf { it.isNotEmpty() }?.let {
         MogulReadOnlyField(it, label = t("notes.fields.title"))
     }
@@ -523,13 +520,10 @@ private fun NoteFields(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Gutter.half),
     ) {
-        if (dragged != null) {
-            DragHandle(
-                dragged,
-                label = note.title?.takeIf { it.isNotBlank() } ?: note.url?.takeIf { it.isNotBlank() } ?: note.note,
-                description = t("icons.drag-note"),
-            )
-        }
+        DragHandle(
+            noteAsText(note),
+            label = note.title?.takeIf { it.isNotBlank() } ?: note.url?.takeIf { it.isNotBlank() } ?: note.note,
+        )
         Checkbox(
             checked = done,
             onCheckedChange = onDone,

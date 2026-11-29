@@ -36,6 +36,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.joshlong.mogul.client.i18n.t
 import com.joshlong.mogul.client.theme.Gutter
 import com.joshlong.mogul.client.theme.TextSize
 import com.joshlong.mogul.client.theme.palette
@@ -165,11 +166,15 @@ internal class TextDropTarget {
 }
 
 /**
- * a grip to drag [text] by (six dots, drawn, as the carousel's arrows are); [label] is what the
- * ghost under the pointer says while it's dragged
+ * a grip to drag [text] by (six dots, drawn, as the carousel's arrows are) into any
+ * [MogulTextField]; [label] is what the ghost under the pointer says while it's dragged. on a
+ * phone, or any window too thin for a sidebar panel to sit beside the page, the panel is a tab of
+ * its own with no field beside it to drop into, so there's no grip, nor is there one for no text
  */
 @Composable
-fun DragHandle(text: String, label: String, description: String, modifier: Modifier = Modifier) {
+fun DragHandle(text: String?, label: String, modifier: Modifier = Modifier) {
+    if (text.isNullOrBlank() || LocalLayoutWidth.current == LayoutWidth.Mobile) return
+    val description = t("icons.drag-into-field")
     // where the pointer is is read from the grip's own coordinates, not summed from the drag's
     // steps, which drift away from the pointer on the web
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }

@@ -489,7 +489,7 @@ internal val spanishMessages: Map<String, String> = buildMap {
     put("icons.delete", "Eliminar {name}")
     put("icons.rss", "Fuente RSS de {name}")
     put("icons.edit-note", "Editar nota")
-    put("icons.drag-note", "Arrastrar a un campo")
+    put("icons.drag-into-field", "Arrastrar a un campo")
     put("icons.delete-note", "Eliminar nota")
     put("icons.delete-segment", "Eliminar segmento")
     put("icons.delete-attachment", "Eliminar adjunto")
