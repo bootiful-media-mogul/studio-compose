@@ -5,6 +5,7 @@ import com.mohamedrejeb.richeditor.document.RichTextBlock
 import com.mohamedrejeb.richeditor.document.RichTextBlockType
 import com.mohamedrejeb.richeditor.document.RichTextDocument
 import com.mohamedrejeb.richeditor.document.RichTextSpanMark
+import androidx.compose.ui.text.TextRange
 import com.mohamedrejeb.richeditor.model.RichTextState
 import org.intellij.markdown.IElementType
 import org.intellij.markdown.MarkdownElementTypes
@@ -33,10 +34,74 @@ internal object RichTextMarkdown {
     private val flavour = GFMFlavourDescriptor()
 
     /** the document for [markdown], or null if it has markdown the editor can't hold */
-    fun read(markdown: String): RichTextDocument? = try {
-        Reader(markdown.replace("\r\n", "\n").replace('\r', '\n')).read()
+    fun read(markdown: String): RichTextDocument? = readWithSources(markdown)?.document
+
+    private fun normalized(markdown: String) = markdown.replace("\r\n", "\n").replace('\r', '\n')
+
+    private fun readWithSources(markdown: String): Read? = try {
+        Reader(normalized(markdown)).read()
     } catch (_: Unsupported) {
         null
+    }
+
+    /**
+     * a document, and where each of its blocks came from in the markdown it was read from: the
+     * offset each block starts at ([origins]), and each of its characters' ([sources]; -1 for a
+     * space that stands for a line break)
+     */
+    private class Read(val document: RichTextDocument, val origins: List<Int>, val sources: List<IntArray>)
+
+    /** the most a list item's bullet or number, and the space after it, take up in the editor's text */
+    private const val MAX_PREFIX = 12
+
+    /**
+     * the selection in [editorText] (the text of a RichTextState holding [markdown]) that covers
+     * what [selection] covers in [markdown], so text selected in the field is still selected when
+     * the field becomes the editor; null if the editor can't hold [markdown], or its text isn't
+     * laid out as expected. a selection of only markup (the `**` around a word) is a caret where it was
+     */
+    fun editorSelection(markdown: String, selection: TextRange, editorText: String): TextRange? {
+        val read = readWithSources(markdown) ?: return null
+        val blocks = read.document.blocks
+        // the editor's text is its blocks, a space between each, a list item's after its bullet or
+        // number. it holds an image's place with a character of its own (U+FFFD), as long as ours
+        val laidOut = editorText.replace(IMAGE, EDITOR_IMAGE)
+        val starts = IntArray(blocks.size)
+        var next = 0
+        for ((index, block) in blocks.withIndex()) {
+            val start = if (block.text.isEmpty()) next else laidOut.indexOf(block.text.replace(IMAGE, EDITOR_IMAGE), next)
+            if (start < next || start > next + MAX_PREFIX) return null
+            starts[index] = start
+            next = start + block.text.length + 1
+        }
+        if (next - 1 != editorText.length) return null
+
+        // offsets in the markdown as it was read, with its line endings made \n
+        fun inRead(offset: Int) = normalized(markdown.substring(0, offset.coerceIn(0, markdown.length))).length
+
+        // where the editor's text first has what's at or after [offset] in the markdown
+        fun from(offset: Int): Int {
+            for ((index, sources) in read.sources.withIndex()) {
+                if (read.origins[index] >= offset) return starts[index]
+                val at = sources.indexOfFirst { it >= offset }
+                if (at >= 0) return starts[index] + at
+            }
+            return editorText.length
+        }
+
+        // where the editor's text last has what's before [offset] in the markdown
+        fun upTo(offset: Int): Int {
+            for (index in read.sources.indices.reversed()) {
+                val at = read.sources[index].indexOfLast { it in 0 until offset }
+                if (at >= 0) return starts[index] + at + 1
+                if (read.origins[index] < offset) return starts[index]
+            }
+            return 0
+        }
+
+        val start = from(inRead(selection.min))
+        if (selection.collapsed) return TextRange(start)
+        return TextRange(start, maxOf(start, upTo(inRead(selection.max))))
     }
 
     /**
@@ -107,9 +172,10 @@ internal object RichTextMarkdown {
 
     /** a piece of a line: text in one style, an image, or the end of the line */
     private sealed interface Piece {
-        data class Text(val text: String, val style: Style) : Piece
+        /** [sources] has where in the markdown each character came from; null for a space standing for a line break */
+        class Text(val text: String, val style: Style, val sources: IntArray? = null) : Piece
 
-        data class Image(val url: String, val description: String, val style: Style) : Piece
+        class Image(val url: String, val description: String, val style: Style, val source: Int) : Piece
 
         data object Break : Piece
     }
@@ -146,6 +212,8 @@ internal object RichTextMarkdown {
     private class Reader(private val src: String) {
 
         private val blocks = mutableListOf<RichTextBlock>()
+        private val origins = mutableListOf<Int>()
+        private val sources = mutableListOf<IntArray>()
 
         private val lineStarts: List<Int> = buildList {
             add(0)
@@ -155,7 +223,7 @@ internal object RichTextMarkdown {
         /** the first line of the source no block has accounted for yet */
         private var nextLine = 0
 
-        fun read(): RichTextDocument {
+        fun read(): Read {
             val root = MarkdownParser(flavour).buildMarkdownTreeFromString(src)
             for (node in root.children) {
                 val type = node.type
@@ -163,18 +231,18 @@ internal object RichTextMarkdown {
                     type == MarkdownTokenTypes.EOL || type == MarkdownTokenTypes.WHITE_SPACE -> continue
                     type == MarkdownElementTypes.PARAGRAPH -> {
                         blankLinesBefore(node)
-                        lines(pieces(node.children, Piece.Break)).forEach { blocks += block(it) }
+                        lines(pieces(node.children, Piece.Break)).forEach { block(it, origin = node.startOffset) }
                     }
                     type in atxLevels -> {
                         blankLinesBefore(node)
                         val content = node.children.firstOrNull { it.type == MarkdownTokenTypes.ATX_CONTENT }
-                        blocks += block(pieces(content?.children.orEmpty(), Piece.Break), heading = atxLevels.getValue(type))
+                        block(pieces(content?.children.orEmpty(), Piece.Break), origin = node.startOffset, heading = atxLevels.getValue(type))
                     }
                     type == MarkdownElementTypes.SETEXT_1 || type == MarkdownElementTypes.SETEXT_2 -> {
                         blankLinesBefore(node)
                         val content = node.children.firstOrNull { it.type == MarkdownTokenTypes.SETEXT_CONTENT }
                         val level = if (type == MarkdownElementTypes.SETEXT_1) 1 else 2
-                        blocks += block(pieces(content?.children.orEmpty(), Piece.Text(" ", Style())), heading = level)
+                        block(pieces(content?.children.orEmpty(), Piece.Text(" ", Style())), origin = node.startOffset, heading = level)
                     }
                     type == MarkdownElementTypes.UNORDERED_LIST || type == MarkdownElementTypes.ORDERED_LIST -> list(node, indent = 0)
                     // code, quotes, rules, tables, html, link definitions: the editor has nothing to hold them
@@ -183,7 +251,14 @@ internal object RichTextMarkdown {
                 nextLine = lineOf(node.endOffset - 1) + 1
             }
             blankLinesBefore(lineStarts.size)
-            return RichTextDocument(blocks.ifEmpty { listOf(RichTextBlock("")) })
+            if (blocks.isEmpty()) blank(0)
+            return Read(RichTextDocument(blocks), origins, sources)
+        }
+
+        private fun blank(origin: Int) {
+            blocks += RichTextBlock("")
+            origins += origin
+            sources += IntArray(0)
         }
 
         private fun lineOf(offset: Int): Int {
@@ -201,7 +276,7 @@ internal object RichTextMarkdown {
         /** the blank lines up to [line], each an empty paragraph */
         private fun blankLinesBefore(line: Int) {
             while (nextLine < line) {
-                blocks += RichTextBlock("")
+                blank(lineStarts[nextLine])
                 nextLine++
             }
         }
@@ -240,7 +315,7 @@ internal object RichTextMarkdown {
             val heading = text?.type?.let { atxLevels[it] } ?: 0
             val content = if (heading > 0) text?.children?.firstOrNull { it.type == MarkdownTokenTypes.ATX_CONTENT } else text
             // an item's text can run over several lines of markdown; it's one line here
-            blocks += block(content?.let { pieces(it.children, Piece.Text(" ", Style())) }.orEmpty(), heading = heading, type = type)
+            block(content?.let { pieces(it.children, Piece.Text(" ", Style())) }.orEmpty(), origin = node.startOffset, heading = heading, type = type)
             nextLine = lineOf(text?.let { it.endOffset - 1 } ?: node.startOffset) + 1
             nested.forEach { list(it, type.indent + 1) }
         }
@@ -254,15 +329,15 @@ internal object RichTextMarkdown {
         private fun inline(node: ASTNode, style: Style, out: MutableList<Piece>, softBreak: Piece) {
             val type = node.type
             when {
-                type == MarkdownTokenTypes.TEXT || type == MarkdownTokenTypes.ESCAPED_BACKTICKS -> out += Piece.Text(unescape(text(node)), style)
+                type == MarkdownTokenTypes.TEXT || type == MarkdownTokenTypes.ESCAPED_BACKTICKS -> out += unescaped(text(node), node.startOffset, style)
                 // the spaces that indent a line that carries on a paragraph aren't part of its text
                 type == MarkdownTokenTypes.WHITE_SPACE && out.lastOrNull() === softBreak -> Unit
-                type in literalTokens -> out += Piece.Text(text(node), style)
+                type in literalTokens -> out += literal(text(node), node.startOffset, style)
                 type == MarkdownTokenTypes.EOL -> out += softBreak
                 type == MarkdownElementTypes.EMPH -> node.children.drop(1).dropLast(1).forEach { inline(it, style.copy(italic = true), out, softBreak) }
                 type == MarkdownElementTypes.STRONG -> node.children.drop(2).dropLast(2).forEach { inline(it, style.copy(bold = true), out, softBreak) }
                 type == GFMElementTypes.STRIKETHROUGH -> node.children.drop(2).dropLast(2).forEach { inline(it, style.copy(strike = true), out, softBreak) }
-                type == MarkdownElementTypes.CODE_SPAN -> out += Piece.Text(code(node), style.copy(code = true))
+                type == MarkdownElementTypes.CODE_SPAN -> out += code(node, style.copy(code = true))
                 type == MarkdownElementTypes.INLINE_LINK -> {
                     val (label, url) = link(node)
                     label.forEach { inline(it, style.copy(link = url), out, softBreak) }
@@ -272,13 +347,13 @@ internal object RichTextMarkdown {
                     val (label, url) = link(link)
                     val description = buildList { label.forEach { inline(it, Style(), this, Piece.Text(" ", Style())) } }
                         .joinToString("") { if (it is Piece.Text) it.text else if (it is Piece.Image) it.description else "" }
-                    out += Piece.Image(url, description, style)
+                    out += Piece.Image(url, description, style, node.startOffset)
                 }
                 type == MarkdownElementTypes.AUTOLINK -> {
                     val email = node.children.firstOrNull { it.type == MarkdownTokenTypes.EMAIL_AUTOLINK }
                     val address = email ?: node.children.firstOrNull { it.type == MarkdownTokenTypes.AUTOLINK } ?: throw Unsupported()
                     val text = text(address)
-                    out += Piece.Text(text, style.copy(link = if (email != null) "mailto:$text" else text))
+                    out += literal(text, address.startOffset, style.copy(link = if (email != null) "mailto:$text" else text))
                 }
                 type == GFMTokenTypes.GFM_AUTOLINK -> {
                     val text = text(node)
@@ -287,7 +362,7 @@ internal object RichTextMarkdown {
                         '@' in text && "://" !in text -> "mailto:$text"
                         else -> text
                     }
-                    out += Piece.Text(text, style.copy(link = url))
+                    out += literal(text, node.startOffset, style.copy(link = url))
                 }
                 // a reference link without its definition (which the editor can't hold) is just its text
                 type == MarkdownElementTypes.SHORT_REFERENCE_LINK || type == MarkdownElementTypes.FULL_REFERENCE_LINK -> literally(node, style, out, softBreak)
@@ -312,9 +387,36 @@ internal object RichTextMarkdown {
         }
 
         /** a code span's text: between its backticks, with a space either side taken off if both have one */
-        private fun code(node: ASTNode): String {
-            val text = src.substring(node.children.first().endOffset, node.children.last().startOffset).replace('\n', ' ')
-            return if (text.length >= 2 && text.first() == ' ' && text.last() == ' ' && text.isNotBlank()) text.substring(1, text.length - 1) else text
+        private fun code(node: ASTNode, style: Style): Piece.Text {
+            val from = node.children.first().endOffset
+            val text = src.substring(from, node.children.last().startOffset).replace('\n', ' ')
+            val trimmed = text.length >= 2 && text.first() == ' ' && text.last() == ' ' && text.isNotBlank()
+            return if (trimmed) literal(text.substring(1, text.length - 1), from + 1, style) else literal(text, from, style)
+        }
+
+        /** text that's what it says, from [from] in the markdown */
+        private fun literal(text: String, from: Int, style: Style) = Piece.Text(text, style, IntArray(text.length) { from + it })
+
+        /** text from [from] in the markdown with its escapes and entities turned into what they stand for, each from where it was */
+        private fun unescaped(text: String, from: Int, style: Style): Piece.Text {
+            val out = StringBuilder()
+            val sources = mutableListOf<Int>()
+            var last = 0
+            for (match in escapeOrEntity.findAll(text)) {
+                for (index in last until match.range.first) {
+                    out.append(text[index])
+                    sources += from + index
+                }
+                val meant = meaning(match)
+                out.append(meant)
+                repeat(meant.length) { sources += from + match.range.first }
+                last = match.range.last + 1
+            }
+            for (index in last until text.length) {
+                out.append(text[index])
+                sources += from + index
+            }
+            return Piece.Text(out.toString(), style, sources.toIntArray())
         }
 
         private fun lines(pieces: List<Piece>): List<List<Piece>> {
@@ -323,20 +425,24 @@ internal object RichTextMarkdown {
             return lines
         }
 
-        private fun block(pieces: List<Piece>, heading: Int = 0, type: RichTextBlockType = RichTextBlockType.Paragraph): RichTextBlock {
+        /** adds the block [pieces] make; [origin] is where it starts in the markdown, if it has no characters to say so */
+        private fun block(pieces: List<Piece>, origin: Int, heading: Int = 0, type: RichTextBlockType = RichTextBlockType.Paragraph) {
             val text = StringBuilder()
             val styles = mutableListOf<Style>()
+            val from = mutableListOf<Int>()
             val images = mutableMapOf<Int, Piece.Image>()
             for (piece in pieces) {
                 when (piece) {
                     is Piece.Text -> {
                         text.append(piece.text)
                         repeat(piece.text.length) { styles += piece.style }
+                        repeat(piece.text.length) { from += piece.sources?.get(it) ?: -1 }
                     }
                     is Piece.Image -> {
                         images[text.length] = piece
                         text.append(IMAGE)
                         styles += piece.style
+                        from += piece.source
                     }
                     Piece.Break -> throw Unsupported()
                 }
@@ -363,7 +469,11 @@ internal object RichTextMarkdown {
                     add(RichTextSpanMark.Image(at - start..at - start, image.url, description = image.description))
                 }
             }
-            return RichTextBlock(text.substring(start, end), type = type, spans = marks, headingLevel = heading)
+            blocks += RichTextBlock(text.substring(start, end), type = type, spans = marks, headingLevel = heading)
+            val kept = from.subList(start, end).toIntArray()
+            // a paragraph's lines after its first start where their text does
+            origins += if (type == RichTextBlockType.Paragraph && heading == 0) kept.firstOrNull { it >= 0 } ?: origin else origin
+            sources += kept
         }
 
         private fun runs(start: Int, end: Int, has: (Int) -> Boolean, add: (IntRange) -> Unit) {
@@ -386,6 +496,9 @@ internal object RichTextMarkdown {
     /** the character the editor holds an image's place with */
     private const val IMAGE = '\uFFFC'
 
+    /** the character the editor's text holds an image's place with */
+    private const val EDITOR_IMAGE = '\uFFFD'
+
     private val escapeOrEntity = Regex("""\\([!-/:-@\[-`{-~])|&(#[xX][0-9a-fA-F]{1,6}|#[0-9]{1,7}|[A-Za-z][A-Za-z0-9]{1,31});""")
 
     private val entities: Map<String, String> = mapOf(
@@ -397,9 +510,9 @@ internal object RichTextMarkdown {
     )
 
     /** markdown text as it reads: backslash escapes and entities turned into what they stand for */
-    private fun unescape(text: String): String = escapeOrEntity.replace(text) { match ->
-        match.groups[1]?.value ?: entity(match.groupValues[2]) ?: match.value
-    }
+    private fun unescape(text: String): String = escapeOrEntity.replace(text) { meaning(it) }
+
+    private fun meaning(match: MatchResult): String = match.groups[1]?.value ?: entity(match.groupValues[2]) ?: match.value
 
     private fun entity(name: String): String? {
         val code = when {

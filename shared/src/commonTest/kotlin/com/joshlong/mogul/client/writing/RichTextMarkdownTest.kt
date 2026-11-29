@@ -1,5 +1,6 @@
 package com.joshlong.mogul.client.writing
 
+import androidx.compose.ui.text.TextRange
 import com.mohamedrejeb.richeditor.annotation.ExperimentalRichTextApi
 import com.mohamedrejeb.richeditor.document.RichTextBlock
 import com.mohamedrejeb.richeditor.document.RichTextBlockType
@@ -219,4 +220,45 @@ class RichTextMarkdownTest {
             assertEquals(RichTextMarkdown.signature(RichTextMarkdown.fitted(document)), RichTextMarkdown.signature(read), markdown)
         }
     }
+
+    /** what's selected in the editor after [selected] (its first appearance, or the one after [after]) is selected in the field */
+    private fun selectedInTheEditor(markdown: String, selected: String, after: Int = 0): String? {
+        val text = RichTextState().setRichTextDocument(assertNotNull(RichTextMarkdown.read(markdown))).annotatedString.text
+        val from = markdown.indexOf(selected, after)
+        val range = RichTextMarkdown.editorSelection(markdown, TextRange(from, from + selected.length), text) ?: return null
+        return text.substring(range.min, range.max)
+    }
+
+    @Test
+    fun aSelectionInTheFieldIsTheSameTextInTheEditor() {
+        assertEquals("the", selectedInTheEditor("see the cat", "the"))
+        assertEquals("the", selectedInTheEditor("see **the** cat", "the"))
+        assertEquals("the", selectedInTheEditor("see **the** cat", "**the**"))
+        assertEquals("the", selectedInTheEditor("# Head *it*\n\nsee the cat", "the"))
+        assertEquals("it", selectedInTheEditor("# Head *it*\n\nsee the cat", "it"))
+        assertEquals("two", selectedInTheEditor("- one\n- two\n  - nested\n1. a\n2. b", "two"))
+        assertEquals("b", selectedInTheEditor("- one\n- two\n  - nested\n1. a\n2. b", "b"))
+        assertEquals("link", selectedInTheEditor("a [link](http://x.com) b", "link"))
+        assertEquals("link", selectedInTheEditor("a [link](http://x.com) b", "[link](http://x.com)"))
+        assertEquals("* 3", selectedInTheEditor("2 \\* 3", "\\* 3"))
+        assertEquals("& y", selectedInTheEditor("x &amp; y", "&amp; y"))
+        assertEquals("one line", selectedInTheEditor("line one\nline two", "one\nline"))
+        assertEquals("code", selectedInTheEditor("run `code` now", "code"))
+        assertEquals("the", selectedInTheEditor("a\r\n\r\nsee the cat", "the"))
+        assertEquals("the", selectedInTheEditor("a\n\n\nsee ![pic](http://p.png) the cat", "the"))
+    }
+
+    @Test
+    fun aSelectionOfOnlyMarkupIsACaret() = assertEquals("", selectedInTheEditor("see **the** cat", "**"))
+
+    @Test
+    fun aCaretInTheFieldIsACaretInTheEditor() {
+        val markdown = "see **the** cat"
+        val text = RichTextState().setRichTextDocument(assertNotNull(RichTextMarkdown.read(markdown))).annotatedString.text
+        assertEquals(TextRange(text.indexOf("cat")), RichTextMarkdown.editorSelection(markdown, TextRange(markdown.indexOf("cat")), text))
+    }
+
+    @Test
+    fun markdownTheEditorCantHoldHasNoSelection() =
+        assertNull(RichTextMarkdown.editorSelection("```\ncode\n```", TextRange(4, 8), "code"))
 }

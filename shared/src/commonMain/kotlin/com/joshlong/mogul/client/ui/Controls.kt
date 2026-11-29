@@ -52,10 +52,12 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -350,7 +352,7 @@ fun MogulReadOnlyField(
 class InputTool(
     val icon: MogulIcon,
     val label: String,
-    val edit: (@Composable (value: String, onValueChange: (String) -> Unit) -> FieldEditor)? = null,
+    val edit: (@Composable (value: String, selection: TextRange?, onValueChange: (String) -> Unit) -> FieldEditor)? = null,
     val content: @Composable (value: String, onValueChange: (String) -> Unit) -> Unit = { _, _ -> },
 )
 
@@ -402,7 +404,12 @@ fun MogulTextField(
     var current by rememberSaveable { mutableStateOf(0) }
     var open by rememberSaveable { mutableStateOf(false) }
     val tool = tools.getOrNull(current.coerceIn(0, maxOf(0, tools.lastIndex)))
-    val editor = if (open && tool?.edit != null) tool.edit.invoke(value, onValueChange) else null
+    // the field's text, and what's selected in it; the selection is null until it's been touched,
+    // and is handed to a tool that takes the field's place, so what was selected still is
+    var typed by remember { mutableStateOf(TextFieldValue(value)) }
+    var touched by remember { mutableStateOf(false) }
+    val shown = if (typed.text == value) typed else TextFieldValue(value, TextRange(typed.selection.start.coerceIn(0, value.length), typed.selection.end.coerceIn(0, value.length)))
+    val editor = if (open && tool?.edit != null) tool.edit.invoke(value, shown.selection.takeIf { touched }, onValueChange) else null
     // with tools, the count sits under the field, above the tool carousel, as in InputWrapper.vue
     val countAbove = showCount && tools.isEmpty()
     val drop = rememberTextDropTarget(value, onValueChange, enabled && !password, singleLine)
@@ -422,8 +429,12 @@ fun MogulTextField(
                 if (field != null) {
                     field(interaction, minLines, maxLines)
                 } else BasicTextField(
-                    value = value,
-                    onValueChange = onValueChange,
+                    value = shown,
+                    onValueChange = {
+                        typed = it
+                        touched = true
+                        if (it.text != value) onValueChange(it.text)
+                    },
                     enabled = enabled,
                     singleLine = singleLine,
                     minLines = minLines,
@@ -446,15 +457,22 @@ fun MogulTextField(
             }
         }
         if (tools.isNotEmpty()) {
-            ToolCarousel(tools, current, { current = it }, open, { open = it }, editor, value, onValueChange, count, enabled)
+            // the count sits over the carousel, not in it, so it stays put when a panel opens
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(count, color = palette.muted, fontSize = TextSize.xs)
+                ToolCarousel(tools, current, { current = it }, open, { open = it }, editor, value, onValueChange, enabled)
+            }
         }
     }
 }
 
+// a tool's icon and the close that takes its place while its panel is open are one size
+private val TOOL_ICON_SIZE = 24.dp
+
 /**
- * the tools under a text field, as InputWrapper.vue draws them: the count, then one tool's icon
- * between arrows that pick another. the icon opens that tool's panel, which drops down from the
- * field with a tinted backdrop reaching up behind the count and the arrows; the icon becomes close.
+ * the tools under a text field (and its count): one tool's icon between arrows that pick another.
+ * the icon opens that tool's panel, which drops down with a tinted backdrop reaching up behind the
+ * arrows; the icon becomes close.
  */
 @Composable
 private fun ToolCarousel(
@@ -466,7 +484,6 @@ private fun ToolCarousel(
     editor: FieldEditor?,
     value: String,
     onValueChange: (String) -> Unit,
-    count: String,
     enabled: Boolean,
 ) {
     val tool = tools[current.coerceIn(tools.indices)]
@@ -477,16 +494,16 @@ private fun ToolCarousel(
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .background(if (open) palette.raised.copy(alpha = 0.5f) else Color.Transparent)
-            .padding(if (open) Gutter.third else 0.dp),
+            // the same padding open or closed, so the arrows don't move when a panel opens
+            .padding(Gutter.third),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(count, color = palette.muted, fontSize = TextSize.xs)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Gutter.half)) {
             CarouselArrow(pointsLeft = true, t("components.inputWrapper.previous-tool"), canMove && current > 0) { onCurrentChange(current - 1) }
             if (open) {
-                IconButton(MogulIcon.Close, t("icons.close"), onClick = { onOpenChange(false) })
+                IconButton(MogulIcon.Close, t("icons.close"), onClick = { onOpenChange(false) }, size = TOOL_ICON_SIZE)
             } else {
-                IconButton(tool.icon, tool.label, onClick = { onOpenChange(true) }, enabled = enabled)
+                IconButton(tool.icon, tool.label, onClick = { onOpenChange(true) }, enabled = enabled, size = TOOL_ICON_SIZE)
             }
             CarouselArrow(pointsLeft = false, t("components.inputWrapper.next-tool"), canMove && current < tools.lastIndex) { onCurrentChange(current + 1) }
         }

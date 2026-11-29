@@ -45,6 +45,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -101,7 +102,7 @@ fun writingAssistantTool(): InputTool =
  * the field's value as markdown
  */
 fun richTextTool(): InputTool =
-    InputTool(MogulIcon.Markdown, t("icons.rich-text"), edit = { value, onValueChange -> rememberRichTextFieldEditor(value, onValueChange) })
+    InputTool(MogulIcon.Markdown, t("icons.rich-text"), edit = { value, selection, onValueChange -> rememberRichTextFieldEditor(value, selection, onValueChange) })
 
 /** both, as InputTools.vue put them under a long text field */
 fun writingTools(): List<InputTool> = listOf(writingAssistantTool(), richTextTool())
@@ -285,8 +286,11 @@ private val KeepsTheEditorsSelection = Modifier.focusProperties { canFocus = fal
  */
 @OptIn(ExperimentalRichTextApi::class, FlowPreview::class)
 @Composable
-private fun rememberRichTextFieldEditor(value: String, onValueChange: (String) -> Unit): FieldEditor {
+private fun rememberRichTextFieldEditor(value: String, selection: TextRange?, onValueChange: (String) -> Unit): FieldEditor {
     val state = rememberRichTextState()
+    // what was selected in the field when the tool opened, to select in the editor once it holds the text
+    val opened = remember { selection }
+    var restore by remember { mutableStateOf<TextRange?>(null) }
     val field by rememberUpdatedState(value)
     val send by rememberUpdatedState(onValueChange)
     // whether the editor can hold the field's markdown; null until it's been read
@@ -321,8 +325,10 @@ private fun rememberRichTextFieldEditor(value: String, onValueChange: (String) -
                     val document = RichTextMarkdown.holdable(markdown)
                     holdable = document != null
                     if (document != null) {
-                        state.setRichTextDocument(document, selection = if (written == null) null else state.selection)
+                        val first = written == null
+                        state.setRichTextDocument(document, selection = if (first) null else state.selection)
                         written = writer.write(state.toRichTextDocument())
+                        if (first && opened != null) restore = RichTextMarkdown.editorSelection(markdown, opened, state.annotatedString.text)
                     }
                 }
         }
@@ -358,6 +364,15 @@ private fun rememberRichTextFieldEditor(value: String, onValueChange: (String) -
             },
             field = null,
         )
+    }
+
+    // the editor takes the keyboard, and the selection, once it's in the field's place (the frame after it's composed)
+    LaunchedEffect(restore) {
+        val range = restore ?: return@LaunchedEffect
+        withFrameNanos {}
+        runCatching { editor.requestFocus() }
+        state.selection = range
+        restore = null
     }
 
     // a button does its work, then gives the editor back the keyboard, so typing carries on in the new style
