@@ -40,6 +40,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -365,6 +367,13 @@ class FieldEditor(
     val field: (@Composable (interactionSource: MutableInteractionSource, minLines: Int, maxLines: Int) -> Unit)?,
 )
 
+/**
+ * for a button that works on a text field's selection: a text field that loses the keyboard loses
+ * its selection, so a click on one mustn't take the keyboard from the field, or there'd be
+ * nothing for it to work on
+ */
+internal val KeepsTheKeyboard = Modifier.focusProperties { canFocus = false }
+
 /** whether a field with this keyboard is for words, which the writing tools can help with */
 internal fun takesProse(keyboardType: KeyboardType): Boolean = keyboardType == KeyboardType.Text || keyboardType == KeyboardType.Ascii
 
@@ -404,12 +413,16 @@ fun MogulTextField(
     var current by rememberSaveable { mutableStateOf(0) }
     var open by rememberSaveable { mutableStateOf(false) }
     val tool = tools.getOrNull(current.coerceIn(0, maxOf(0, tools.lastIndex)))
-    // the field's text, and what's selected in it; the selection is null until it's been touched,
-    // and is handed to a tool that takes the field's place, so what was selected still is
+    // the field's text and selection, and the selection it last had while it had the keyboard
+    // (null if it never has), which is handed to a tool that takes the field's place, so what was
+    // selected still is. the carousel's buttons don't take the keyboard (KeepsTheKeyboard), or the
+    // field would drop its selection before a tool could have it
     var typed by remember { mutableStateOf(TextFieldValue(value)) }
-    var touched by remember { mutableStateOf(false) }
-    val shown = if (typed.text == value) typed else TextFieldValue(value, TextRange(typed.selection.start.coerceIn(0, value.length), typed.selection.end.coerceIn(0, value.length)))
-    val editor = if (open && tool?.edit != null) tool.edit.invoke(value, shown.selection.takeIf { touched }, onValueChange) else null
+    var hasKeyboard by remember { mutableStateOf(false) }
+    var kept by remember { mutableStateOf<TextRange?>(null) }
+    fun TextRange.within(length: Int) = TextRange(start.coerceIn(0, length), end.coerceIn(0, length))
+    val shown = if (typed.text == value) typed else TextFieldValue(value, typed.selection.within(value.length))
+    val editor = if (open && tool?.edit != null) tool.edit.invoke(value, kept?.within(value.length), onValueChange) else null
     // with tools, the count sits under the field, above the tool carousel, as in InputWrapper.vue
     val countAbove = showCount && tools.isEmpty()
     val drop = rememberTextDropTarget(value, onValueChange, enabled && !password, singleLine)
@@ -432,7 +445,7 @@ fun MogulTextField(
                     value = shown,
                     onValueChange = {
                         typed = it
-                        touched = true
+                        if (hasKeyboard) kept = it.selection
                         if (it.text != value) onValueChange(it.text)
                     },
                     enabled = enabled,
@@ -446,7 +459,7 @@ fun MogulTextField(
                     keyboardActions = KeyboardActions(onDone = { onSubmit?.invoke() }, onSearch = { onSubmit?.invoke() }, onGo = { onSubmit?.invoke() }),
                     textStyle = (textStyle ?: fieldTextStyle()).copy(color = palette.ink),
                     onTextLayout = { drop.layout = it },
-                    modifier = Modifier.fillMaxWidth().onGloballyPositioned { drop.field = it }.onEnterSubmit(singleLine, onSubmit),
+                    modifier = Modifier.fillMaxWidth().onGloballyPositioned { drop.field = it }.onFocusChanged { hasKeyboard = it.isFocused }.onEnterSubmit(singleLine, onSubmit),
                     decorationBox = { inner ->
                         if (value.isEmpty() && placeholder != null) {
                             Text(placeholder, color = palette.muted, fontSize = TextSize.control)
@@ -501,9 +514,9 @@ private fun ToolCarousel(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Gutter.half)) {
             CarouselArrow(pointsLeft = true, t("components.inputWrapper.previous-tool"), canMove && current > 0) { onCurrentChange(current - 1) }
             if (open) {
-                IconButton(MogulIcon.Close, t("icons.close"), onClick = { onOpenChange(false) }, size = TOOL_ICON_SIZE)
+                IconButton(MogulIcon.Close, t("icons.close"), onClick = { onOpenChange(false) }, size = TOOL_ICON_SIZE, modifier = KeepsTheKeyboard)
             } else {
-                IconButton(tool.icon, tool.label, onClick = { onOpenChange(true) }, enabled = enabled, size = TOOL_ICON_SIZE)
+                IconButton(tool.icon, tool.label, onClick = { onOpenChange(true) }, enabled = enabled, size = TOOL_ICON_SIZE, modifier = KeepsTheKeyboard)
             }
             CarouselArrow(pointsLeft = false, t("components.inputWrapper.next-tool"), canMove && current < tools.lastIndex) { onCurrentChange(current + 1) }
         }
@@ -519,6 +532,7 @@ private fun CarouselArrow(pointsLeft: Boolean, label: String, enabled: Boolean, 
     val color = palette.ink.copy(alpha = if (enabled) 1f else 0.3f)
     Canvas(
         Modifier
+            .then(KeepsTheKeyboard)
             .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick)
             .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
             .semantics { contentDescription = label }

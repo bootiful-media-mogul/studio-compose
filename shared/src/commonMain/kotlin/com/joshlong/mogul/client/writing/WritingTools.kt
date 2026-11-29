@@ -32,6 +32,7 @@ import com.joshlong.mogul.client.theme.TextSize
 import com.joshlong.mogul.client.theme.palette
 import com.joshlong.mogul.client.ui.Icon
 import com.joshlong.mogul.client.ui.IconButton
+import com.joshlong.mogul.client.ui.KeepsTheKeyboard
 import com.joshlong.mogul.client.ui.InputTool
 import com.joshlong.mogul.client.ui.MogulButton
 import com.joshlong.mogul.client.ui.MogulIcon
@@ -47,7 +48,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isUnspecified
@@ -271,12 +271,6 @@ private val Bold = SpanStyle(fontWeight = FontWeight.Bold)
 private val Italic = SpanStyle(fontStyle = FontStyle.Italic)
 
 /**
- * for the toolbar's buttons: a text field that loses the keyboard loses its selection, so a click
- * on one mustn't take the keyboard from the editor, or there'd be nothing for it to format
- */
-private val KeepsTheEditorsSelection = Modifier.focusProperties { canFocus = false }
-
-/**
  * the field's own text, as rich text (compose-rich-editor): while the tool is open, the field is
  * the editor, and the tool's panel has the toolbar the markdown tool had. the buttons work on the
  * selection, or the line the caret is on, and light up for what's there; each edit goes back to
@@ -385,8 +379,8 @@ private fun rememberRichTextFieldEditor(value: String, selection: TextRange?, on
 
     val panel: @Composable () -> Unit = { Column(verticalArrangement = Arrangement.spacedBy(Gutter.half)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Gutter.half, Alignment.CenterHorizontally)) {
-            IconButton(MogulIcon.Bold, t("icons.bold"), onClick = { format { state.toggleSpanStyle(Bold) } }, size = 20.dp, modifier = KeepsTheEditorsSelection, toggled = state.currentSpanStyle.fontWeight == FontWeight.Bold)
-            IconButton(MogulIcon.Italic, t("icons.italic"), onClick = { format { state.toggleSpanStyle(Italic) } }, size = 20.dp, modifier = KeepsTheEditorsSelection, toggled = state.currentSpanStyle.fontStyle == FontStyle.Italic)
+            IconButton(MogulIcon.Bold, t("icons.bold"), onClick = { format { state.toggleSpanStyle(Bold) } }, size = 20.dp, modifier = KeepsTheKeyboard, toggled = state.currentSpanStyle.fontWeight == FontWeight.Bold)
+            IconButton(MogulIcon.Italic, t("icons.italic"), onClick = { format { state.toggleSpanStyle(Italic) } }, size = 20.dp, modifier = KeepsTheKeyboard, toggled = state.currentSpanStyle.fontStyle == FontStyle.Italic)
             IconButton(
                 MogulIcon.Link,
                 t("icons.link"),
@@ -396,13 +390,13 @@ private fun rememberRichTextFieldEditor(value: String, selection: TextRange?, on
                     asked = state.selection
                 },
                 size = 20.dp,
-                modifier = KeepsTheEditorsSelection,
+                modifier = KeepsTheKeyboard,
                 toggled = state.isLink,
             )
-            IconButton(MogulIcon.List, t("icons.list"), onClick = { format { state.toggleUnorderedList() } }, size = 20.dp, modifier = KeepsTheEditorsSelection, toggled = state.isUnorderedList)
-            IconButton(MogulIcon.H1, t("icons.h1"), onClick = { heading(HeadingStyle.H1) }, size = 20.dp, modifier = KeepsTheEditorsSelection, toggled = state.currentHeadingStyle == HeadingStyle.H1)
-            IconButton(MogulIcon.H2, t("icons.h2"), onClick = { heading(HeadingStyle.H2) }, size = 20.dp, modifier = KeepsTheEditorsSelection, toggled = state.currentHeadingStyle == HeadingStyle.H2)
-            IconButton(MogulIcon.H3, t("icons.h3"), onClick = { heading(HeadingStyle.H3) }, size = 20.dp, modifier = KeepsTheEditorsSelection, toggled = state.currentHeadingStyle == HeadingStyle.H3)
+            IconButton(MogulIcon.List, t("icons.list"), onClick = { format { state.toggleUnorderedList() } }, size = 20.dp, modifier = KeepsTheKeyboard, toggled = state.isUnorderedList)
+            IconButton(MogulIcon.H1, t("icons.h1"), onClick = { heading(HeadingStyle.H1) }, size = 20.dp, modifier = KeepsTheKeyboard, toggled = state.currentHeadingStyle == HeadingStyle.H1)
+            IconButton(MogulIcon.H2, t("icons.h2"), onClick = { heading(HeadingStyle.H2) }, size = 20.dp, modifier = KeepsTheKeyboard, toggled = state.currentHeadingStyle == HeadingStyle.H2)
+            IconButton(MogulIcon.H3, t("icons.h3"), onClick = { heading(HeadingStyle.H3) }, size = 20.dp, modifier = KeepsTheKeyboard, toggled = state.currentHeadingStyle == HeadingStyle.H3)
             IconButton(
                 MogulIcon.Image,
                 t("icons.image"),
@@ -413,7 +407,7 @@ private fun rememberRichTextFieldEditor(value: String, selection: TextRange?, on
                     asked = state.selection
                 },
                 size = 20.dp,
-                modifier = KeepsTheEditorsSelection,
+                modifier = KeepsTheKeyboard,
             )
         }
         if (pending != PendingPrompt.None) {
