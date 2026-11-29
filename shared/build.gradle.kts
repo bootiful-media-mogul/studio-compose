@@ -111,6 +111,7 @@ kotlin {
     sourceSets {
         val appMain = getByName("appMain") { kotlin.srcDir(generateAppConfig) }
         val desktopMain = getByName("desktopMain")
+        val desktopTest = getByName("desktopTest")
 
         commonMain.dependencies {
             implementation(libs.compose.runtime)
@@ -129,6 +130,8 @@ kotlin {
             implementation(libs.coil.compose)
             implementation(libs.coil.network.ktor3)
             implementation(libs.markdown.renderer.m3)
+            implementation(libs.richeditor.compose)
+            implementation(libs.jetbrains.markdown)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
@@ -164,6 +167,10 @@ kotlin {
                 else -> "linux"
             }
             listOf("base", "graphics", "media", "swing").forEach { implementation("org.openjfx:javafx-$it:${libs.versions.javafx.get()}:$platform") }
+        }
+        // the UI tests run on the desktop, where Compose draws without a device
+        desktopTest.dependencies {
+            implementation(libs.compose.uiTest)
         }
     }
 }

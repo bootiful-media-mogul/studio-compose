@@ -39,17 +39,72 @@ import com.joshlong.mogul.client.ui.MogulTextField
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.markdownColor
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isUnspecified
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDecoration
+import coil3.compose.AsyncImagePainter
+import coil3.compose.LocalPlatformContext
+import coil3.compose.rememberAsyncImagePainter
+import coil3.network.ktor3.KtorNetworkFetcherFactory
+import coil3.request.ImageRequest
+import com.joshlong.mogul.client.platform.browser
+import com.joshlong.mogul.client.ui.FieldEditor
+import com.joshlong.mogul.client.ui.fieldTextStyle
+import com.mohamedrejeb.richeditor.annotation.ExperimentalRichTextApi
+import com.mohamedrejeb.richeditor.model.HeadingStyle
+import com.mohamedrejeb.richeditor.model.ImageData
+import com.mohamedrejeb.richeditor.model.ImageLoader
+import com.mohamedrejeb.richeditor.model.LocalImageLoader
+import com.mohamedrejeb.richeditor.model.RichTextState
+import com.mohamedrejeb.richeditor.model.rememberRichTextState
+import com.mohamedrejeb.richeditor.ui.BasicRichTextEditor
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.debounce
+import org.jetbrains.compose.resources.painterResource
+import coil3.ImageLoader as CoilImageLoader
+import coil3.size.Size as CoilSize
 
 /** the writing assistant (WritingAssistant.vue), as a tool under a text field */
 fun writingAssistantTool(): InputTool =
     InputTool(MogulIcon.Rewrite, t("icons.writing-assistant")) { value, onValueChange -> WritingAssistant(value, onValueChange) }
 
-/** the markdown editing toolbar and preview (Markdown.vue), as a tool under a text field */
-fun markdownPreviewTool(): InputTool =
-    InputTool(MogulIcon.Markdown, t("icons.markdown")) { value, onValueChange -> MarkdownTool(value, onValueChange) }
+/**
+ * the rich text editor, as a tool under a text field, where Markdown.vue's toolbar and preview
+ * were: while it's open, the field's own text is edited as rich text, and each edit goes back to
+ * the field's value as markdown
+ */
+fun richTextTool(): InputTool =
+    InputTool(MogulIcon.Markdown, t("icons.rich-text"), edit = { value, onValueChange -> rememberRichTextFieldEditor(value, onValueChange) })
 
 /** both, as InputTools.vue put them under a long text field */
-fun writingTools(): List<InputTool> = listOf(writingAssistantTool(), markdownPreviewTool())
+fun writingTools(): List<InputTool> = listOf(writingAssistantTool(), richTextTool())
 
 private enum class ActiveTool { None, Rewrite, Ai }
 
@@ -207,67 +262,279 @@ private fun ToolButton(icon: MogulIcon, label: String, active: Boolean, enabled:
     }
 }
 
-/** what a markdown formatting button asks for before it can insert anything */
+/** what a formatting button asks for before it can do anything */
 private enum class PendingPrompt { None, Link, Image }
 
+private val Bold = SpanStyle(fontWeight = FontWeight.Bold)
+
+private val Italic = SpanStyle(fontStyle = FontStyle.Italic)
+
 /**
- * the formatting toolbar and the rendered preview. the tool sees only the field's text, not
- * its selection, so the buttons work on the last line: headings and bullets prefix it, bold
- * and italic wrap it, and links and images are appended
+ * for the toolbar's buttons: a text field that loses the keyboard loses its selection, so a click
+ * on one mustn't take the keyboard from the editor, or there'd be nothing for it to format
  */
+private val KeepsTheEditorsSelection = Modifier.focusProperties { canFocus = false }
+
+/**
+ * the field's own text, as rich text (compose-rich-editor): while the tool is open, the field is
+ * the editor, and the tool's panel has the toolbar the markdown tool had. the buttons work on the
+ * selection, or the line the caret is on, and light up for what's there; each edit goes back to
+ * the field's value as markdown (RichTextMarkdown). markdown the editor can't hold (code blocks,
+ * quotes, tables, and the like) it never rewrites: the field stays plain text, and the panel
+ * says why and shows it rendered, as the markdown tool's preview did
+ */
+@OptIn(ExperimentalRichTextApi::class, FlowPreview::class)
 @Composable
-private fun MarkdownTool(value: String, onValueChange: (String) -> Unit) {
+private fun rememberRichTextFieldEditor(value: String, onValueChange: (String) -> Unit): FieldEditor {
+    val state = rememberRichTextState()
+    val field by rememberUpdatedState(value)
+    val send by rememberUpdatedState(onValueChange)
+    // whether the editor can hold the field's markdown; null until it's been read
+    var holdable by remember { mutableStateOf<Boolean?>(null) }
     var pending by remember { mutableStateOf(PendingPrompt.None) }
     var answer by remember { mutableStateOf("") }
+    var caption by remember { mutableStateOf("") }
+    // the selection a prompt was asked about: answering it takes the keyboard, and the selection with it
+    var asked by remember { mutableStateOf(TextRange.Zero) }
+    val editor = remember { FocusRequester() }
 
-    fun lastLine(transform: (String) -> String) {
-        val at = value.lastIndexOf('\n') + 1
-        onValueChange(value.substring(0, at) + transform(value.substring(at)))
+    LaunchedEffect(state) {
+        val writer = RichTextMarkdown.Writer()
+        // the markdown the editor's text writes as. it can differ from the field's (`_a_` is
+        // written `*a*`), and only an edit in the editor writes it, so opening the tool changes nothing
+        var written: String? = null
+        // what the editor has sent the field that hasn't come back as its value yet, oldest first.
+        // typing fast, the field can come back with one after the editor has sent the next
+        val sent = ArrayDeque<String>()
+        launch {
+            snapshotFlow { field }
+                // reading a long post takes a while, so it waits for typing in the field to stop
+                .debounce { markdown -> if (written == null || markdown in sent) 0L else 300L }
+                .collect { markdown ->
+                    val echo = sent.indexOf(markdown)
+                    if (echo >= 0) {
+                        repeat(echo + 1) { sent.removeFirst() }
+                        return@collect
+                    }
+                    // typed into the field, or rewritten by the writing assistant
+                    sent.clear()
+                    val document = RichTextMarkdown.holdable(markdown)
+                    holdable = document != null
+                    if (document != null) {
+                        state.setRichTextDocument(document, selection = if (written == null) null else state.selection)
+                        written = writer.write(state.toRichTextDocument())
+                    }
+                }
+        }
+        snapshotFlow { state.annotatedString }.collect {
+            if (holdable != true || written == null) return@collect
+            val markdown = writer.write(state.toRichTextDocument())
+            if (markdown != written) {
+                written = markdown
+                sent.addLast(markdown)
+                send(markdown)
+            }
+        }
     }
 
-    fun append(text: String) = onValueChange(if (value.isEmpty() || value.endsWith("\n")) value + text else "$value\n$text")
+    val colors = palette
+    LaunchedEffect(state, colors) {
+        state.config.linkColor = colors.accent
+        state.config.linkTextDecoration = TextDecoration.Underline
+        state.config.codeSpanColor = colors.ink
+        state.config.codeSpanBackgroundColor = colors.panelBg
+        state.config.codeSpanStrokeColor = colors.rule
+    }
 
-    Column(verticalArrangement = Arrangement.spacedBy(Gutter.half)) {
+    if (holdable != true) {
+        return FieldEditor(
+            panel = {
+                if (holdable == false) {
+                    Column(verticalArrangement = Arrangement.spacedBy(Gutter.half)) {
+                        Text(t("richtext.unsupported"), color = palette.muted, fontSize = TextSize.sm)
+                        Column(Modifier.fillMaxWidth().padding(Gutter.half)) { MarkdownView(field) }
+                    }
+                }
+            },
+            field = null,
+        )
+    }
+
+    // a button does its work, then gives the editor back the keyboard, so typing carries on in the new style
+    fun format(action: () -> Unit) {
+        action()
+        editor.requestFocus()
+    }
+
+    fun heading(style: HeadingStyle) = format { state.setHeadingStyle(if (state.currentHeadingStyle == style) HeadingStyle.Normal else style) }
+
+    val panel: @Composable () -> Unit = { Column(verticalArrangement = Arrangement.spacedBy(Gutter.half)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Gutter.half, Alignment.CenterHorizontally)) {
-            IconButton(MogulIcon.Bold, t("icons.bold"), onClick = { lastLine { "**$it**" } }, size = 20.dp)
-            IconButton(MogulIcon.Italic, t("icons.italic"), onClick = { lastLine { "*$it*" } }, size = 20.dp)
-            IconButton(MogulIcon.Link, t("icons.link"), onClick = { pending = PendingPrompt.Link; answer = "" }, size = 20.dp)
-            IconButton(MogulIcon.List, t("icons.list"), onClick = { lastLine { "* $it" } }, size = 20.dp)
-            IconButton(MogulIcon.H1, t("icons.h1"), onClick = { lastLine { "# $it" } }, size = 20.dp)
-            IconButton(MogulIcon.H2, t("icons.h2"), onClick = { lastLine { "## $it" } }, size = 20.dp)
-            IconButton(MogulIcon.H3, t("icons.h3"), onClick = { lastLine { "### $it" } }, size = 20.dp)
-            IconButton(MogulIcon.Image, t("icons.image"), onClick = { pending = PendingPrompt.Image; answer = "" }, size = 20.dp)
+            IconButton(MogulIcon.Bold, t("icons.bold"), onClick = { format { state.toggleSpanStyle(Bold) } }, size = 20.dp, modifier = KeepsTheEditorsSelection, toggled = state.currentSpanStyle.fontWeight == FontWeight.Bold)
+            IconButton(MogulIcon.Italic, t("icons.italic"), onClick = { format { state.toggleSpanStyle(Italic) } }, size = 20.dp, modifier = KeepsTheEditorsSelection, toggled = state.currentSpanStyle.fontStyle == FontStyle.Italic)
+            IconButton(
+                MogulIcon.Link,
+                t("icons.link"),
+                onClick = {
+                    pending = PendingPrompt.Link
+                    answer = state.selectedLinkUrl.orEmpty()
+                    asked = state.selection
+                },
+                size = 20.dp,
+                modifier = KeepsTheEditorsSelection,
+                toggled = state.isLink,
+            )
+            IconButton(MogulIcon.List, t("icons.list"), onClick = { format { state.toggleUnorderedList() } }, size = 20.dp, modifier = KeepsTheEditorsSelection, toggled = state.isUnorderedList)
+            IconButton(MogulIcon.H1, t("icons.h1"), onClick = { heading(HeadingStyle.H1) }, size = 20.dp, modifier = KeepsTheEditorsSelection, toggled = state.currentHeadingStyle == HeadingStyle.H1)
+            IconButton(MogulIcon.H2, t("icons.h2"), onClick = { heading(HeadingStyle.H2) }, size = 20.dp, modifier = KeepsTheEditorsSelection, toggled = state.currentHeadingStyle == HeadingStyle.H2)
+            IconButton(MogulIcon.H3, t("icons.h3"), onClick = { heading(HeadingStyle.H3) }, size = 20.dp, modifier = KeepsTheEditorsSelection, toggled = state.currentHeadingStyle == HeadingStyle.H3)
+            IconButton(
+                MogulIcon.Image,
+                t("icons.image"),
+                onClick = {
+                    pending = PendingPrompt.Image
+                    answer = ""
+                    caption = ""
+                    asked = state.selection
+                },
+                size = 20.dp,
+                modifier = KeepsTheEditorsSelection,
+            )
         }
         if (pending != PendingPrompt.None) {
             // the Vue client asked with window.prompt; here the question is asked inline
-            val submit = {
-                val text = answer.trim()
-                if (text.isNotEmpty()) {
-                    if (pending == PendingPrompt.Link) append("[$text]($text)") else append("![$text]()")
+            val submit: () -> Unit = {
+                val address = answer.trim()
+                state.selection = asked
+                when (pending) {
+                    // a link the caret is in is changed, or taken away with an empty address
+                    PendingPrompt.Link -> when {
+                        state.isLink -> if (address.isEmpty()) state.removeLink() else state.updateLink(address)
+                        address.isEmpty() -> Unit
+                        state.selection.collapsed -> state.addLink(text = address, url = address)
+                        else -> state.addLinkToSelection(address)
+                    }
+                    PendingPrompt.Image -> if (address.isNotEmpty()) state.insertHtmlAfterSelection(imageHtml(address, caption.trim()))
+                    PendingPrompt.None -> Unit
                 }
                 pending = PendingPrompt.None
+                editor.requestFocus()
             }
             MogulTextField(
                 answer,
                 { answer = it },
-                label = t(if (pending == PendingPrompt.Link) "markdown.add-link-prompt" else "markdown.add-image-prompt"),
+                label = t(if (pending == PendingPrompt.Link) "markdown.add-link-prompt" else "richtext.image-address-prompt"),
                 onSubmit = submit,
-                // a tool's own field doesn't open the tools again
-                withWritingTools = false,
+                keyboardType = KeyboardType.Uri,
             )
+            if (pending == PendingPrompt.Image) {
+                // a tool's own field doesn't open the tools again
+                MogulTextField(caption, { caption = it }, label = t("markdown.add-image-prompt"), onSubmit = submit, withWritingTools = false)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(Gutter.half)) {
                 MogulButton(t("buttons.accept"), onClick = submit)
                 MogulButton(t("buttons.cancel"), onClick = { pending = PendingPrompt.None })
             }
         }
-        Column(Modifier.fillMaxWidth().padding(Gutter.half)) {
-            if (value.trim().isEmpty()) {
-                Text(t("markdown.nothing-to-preview"), color = palette.muted, fontSize = TextSize.sm)
-            } else {
-                MarkdownView(value)
+    } }
+    return FieldEditor(panel = panel, field = { interaction, minLines, maxLines -> RichTextField(state, editor, interaction, minLines, maxLines) })
+}
+
+/** the editor, in place of the field's text, with the shortcuts a rich text editor has for bold and italics */
+@OptIn(ExperimentalRichTextApi::class)
+@Composable
+private fun RichTextField(state: RichTextState, focusRequester: FocusRequester, interaction: MutableInteractionSource, minLines: Int, maxLines: Int) {
+    var width by remember { mutableStateOf(0f) }
+    val images = rememberEditorImages { width }
+    CompositionLocalProvider(LocalImageLoader provides images) {
+        BasicRichTextEditor(
+            state = state,
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(focusRequester)
+                .onSizeChanged { width = it.width.toFloat() }
+                .onPreviewKeyEvent { event ->
+                    val shortcut = if (browser.isMac) event.isMetaPressed else event.isCtrlPressed
+                    val style = when (event.key) {
+                        Key.B -> Bold
+                        Key.I -> Italic
+                        else -> null
+                    }
+                    if (event.type == KeyEventType.KeyDown && shortcut && style != null) {
+                        state.toggleSpanStyle(style)
+                        true
+                    } else {
+                        false
+                    }
+                },
+            textStyle = fieldTextStyle().copy(color = palette.ink),
+            cursorBrush = SolidColor(palette.ink),
+            interactionSource = interaction,
+            minLines = minLines,
+            maxLines = maxLines,
+        )
+    }
+}
+
+/** an <img> for the editor to insert, which is how it takes an image */
+private fun imageHtml(src: String, alt: String): String {
+    fun attribute(value: String) = value.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;")
+    return "<img src=\"${attribute(src)}\" alt=\"${attribute(alt)}\">"
+}
+
+/** how tall an image in the editor gets: it's there to show where the image is, not to look at */
+private val MaxImageHeight = 200.dp
+
+/**
+ * the editor's images. Coil fetches them with a client of its own: the apps' client carries the
+ * gateway's token, which mustn't go to wherever an image lives. each is drawn to fit the editor's
+ * [width] and [MaxImageHeight], as the editor (unlike the library's read-only text) would draw it
+ * as wide as it is; one that can't be fetched (on the web, one whose host doesn't allow it) is the
+ * image icon
+ */
+@OptIn(ExperimentalRichTextApi::class)
+@Composable
+private fun rememberEditorImages(width: () -> Float): ImageLoader {
+    val context = LocalPlatformContext.current
+    val coil = remember(context) { CoilImageLoader.Builder(context).components { add(KtorNetworkFetcherFactory()) }.build() }
+    val maxHeight = with(LocalDensity.current) { MaxImageHeight.toPx() }
+    val broken = painterResource(MogulIcon.Image.resource)
+    val tint = palette.muted
+    return remember(coil, maxHeight, broken, tint) {
+        object : ImageLoader {
+            @Composable
+            override fun load(model: Any): ImageData {
+                val request = remember(model) { ImageRequest.Builder(context).data(model).size(CoilSize.ORIGINAL).build() }
+                val painter = rememberAsyncImagePainter(request, coil)
+                val loaded by painter.state.collectAsState()
+                val shown = if (loaded is AsyncImagePainter.State.Error) remember { TintedPainter(broken, tint) } else painter
+                return remember(shown) { ImageData(FittedPainter(shown, width, maxHeight)) }
             }
         }
     }
+}
+
+/** [painter], reporting a size no wider than [maxWidth] (once there is one) and no taller than [maxHeight] */
+private class FittedPainter(private val painter: Painter, private val maxWidth: () -> Float, private val maxHeight: Float) : Painter() {
+
+    override val intrinsicSize: Size
+        get() {
+            val size = this.painter.intrinsicSize
+            if (size.isUnspecified || size.width <= 0f || size.height <= 0f) return size
+            val width = this.maxWidth().takeIf { it > 0f } ?: Float.MAX_VALUE
+            val scale = minOf(1f, width / size.width, this.maxHeight / size.height)
+            return Size(size.width * scale, size.height * scale)
+        }
+
+    override fun DrawScope.onDraw() = with(this@FittedPainter.painter) { draw(size) }
+}
+
+/** [painter] drawn in [tint], as the studio's icons are */
+private class TintedPainter(private val painter: Painter, private val tint: Color) : Painter() {
+
+    override val intrinsicSize: Size get() = this.painter.intrinsicSize
+
+    override fun DrawScope.onDraw() = with(this@TintedPainter.painter) { draw(size, colorFilter = ColorFilter.tint(this@TintedPainter.tint)) }
 }
 
 /** markdown, rendered in the palette's colors */

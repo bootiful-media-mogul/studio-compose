@@ -300,7 +300,7 @@ fun FieldWell(
 
 /** the face a field's text is set in */
 @Composable
-private fun fieldTextStyle(): TextStyle = TextStyle(fontFamily = fonts.body, fontSize = TextSize.control, lineHeight = 24.sp, color = palette.ink)
+internal fun fieldTextStyle(): TextStyle = TextStyle(fontFamily = fonts.body, fontSize = TextSize.control, lineHeight = 24.sp, color = palette.ink)
 
 /** a short, muted explanation under a field, as a .pure-form-message */
 @Composable
@@ -343,12 +343,24 @@ fun MogulReadOnlyField(
 
 /**
  * a tool that opens under a text field, as the Vue InputWrapper's children did (the writing
- * assistant, the markdown preview). it gets the field's value and can replace it.
+ * assistant, the markdown preview). it gets the field's value and can replace it. most draw only
+ * their [content] under the field; one that [edit]s the field's own text (the rich text editor)
+ * also stands in for the field's text while it's open
  */
 class InputTool(
     val icon: MogulIcon,
     val label: String,
-    val content: @Composable (value: String, onValueChange: (String) -> Unit) -> Unit,
+    val edit: (@Composable (value: String, onValueChange: (String) -> Unit) -> FieldEditor)? = null,
+    val content: @Composable (value: String, onValueChange: (String) -> Unit) -> Unit = { _, _ -> },
+)
+
+/**
+ * an open tool that edits a field's own text: its [panel], under the field, and the [field] that
+ * takes the place of the field's text, in the field's well (null to leave the text as it is)
+ */
+class FieldEditor(
+    val panel: @Composable () -> Unit,
+    val field: (@Composable (interactionSource: MutableInteractionSource, minLines: Int, maxLines: Int) -> Unit)?,
 )
 
 /** whether a field with this keyboard is for words, which the writing tools can help with */
@@ -385,6 +397,12 @@ fun MogulTextField(
     val focused by interaction.collectIsFocusedAsState()
     val count = if (value.isEmpty()) t("components.inputWrapper.empty") else tc("components.inputWrapper.character-count", value.length)
     val tools = if (withWritingTools) tools + writingTools() else tools
+    // which tool the carousel shows, and whether it's open: a tool that edits the field's text
+    // takes the field's place while it's open
+    var current by rememberSaveable { mutableStateOf(0) }
+    var open by rememberSaveable { mutableStateOf(false) }
+    val tool = tools.getOrNull(current.coerceIn(0, maxOf(0, tools.lastIndex)))
+    val editor = if (open && tool?.edit != null) tool.edit.invoke(value, onValueChange) else null
     // with tools, the count sits under the field, above the tool carousel, as in InputWrapper.vue
     val countAbove = showCount && tools.isEmpty()
     val drop = rememberTextDropTarget(value, onValueChange, enabled && !password, singleLine)
@@ -400,7 +418,10 @@ fun MogulTextField(
                 border = if (focused || drop.hovered) palette.accent else palette.fieldBorder,
                 background = if (enabled) palette.fieldBg else palette.panelBg,
             ) {
-                BasicTextField(
+                val field = editor?.field
+                if (field != null) {
+                    field(interaction, minLines, maxLines)
+                } else BasicTextField(
                     value = value,
                     onValueChange = onValueChange,
                     enabled = enabled,
@@ -425,7 +446,7 @@ fun MogulTextField(
             }
         }
         if (tools.isNotEmpty()) {
-            ToolCarousel(tools, value, onValueChange, count, enabled)
+            ToolCarousel(tools, current, { current = it }, open, { open = it }, editor, value, onValueChange, count, enabled)
         }
     }
 }
@@ -436,9 +457,18 @@ fun MogulTextField(
  * field with a tinted backdrop reaching up behind the count and the arrows; the icon becomes close.
  */
 @Composable
-private fun ToolCarousel(tools: List<InputTool>, value: String, onValueChange: (String) -> Unit, count: String, enabled: Boolean) {
-    var current by rememberSaveable { mutableStateOf(0) }
-    var open by rememberSaveable { mutableStateOf(false) }
+private fun ToolCarousel(
+    tools: List<InputTool>,
+    current: Int,
+    onCurrentChange: (Int) -> Unit,
+    open: Boolean,
+    onOpenChange: (Boolean) -> Unit,
+    editor: FieldEditor?,
+    value: String,
+    onValueChange: (String) -> Unit,
+    count: String,
+    enabled: Boolean,
+) {
     val tool = tools[current.coerceIn(tools.indices)]
     // while a panel is open the arrows are off, as they were in the Vue menu
     val canMove = !open && tools.size > 1
@@ -452,16 +482,16 @@ private fun ToolCarousel(tools: List<InputTool>, value: String, onValueChange: (
     ) {
         Text(count, color = palette.muted, fontSize = TextSize.xs)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Gutter.half)) {
-            CarouselArrow(pointsLeft = true, t("components.inputWrapper.previous-tool"), canMove && current > 0) { current-- }
+            CarouselArrow(pointsLeft = true, t("components.inputWrapper.previous-tool"), canMove && current > 0) { onCurrentChange(current - 1) }
             if (open) {
-                IconButton(MogulIcon.Close, t("icons.close"), onClick = { open = false })
+                IconButton(MogulIcon.Close, t("icons.close"), onClick = { onOpenChange(false) })
             } else {
-                IconButton(tool.icon, tool.label, onClick = { open = true }, enabled = enabled)
+                IconButton(tool.icon, tool.label, onClick = { onOpenChange(true) }, enabled = enabled)
             }
-            CarouselArrow(pointsLeft = false, t("components.inputWrapper.next-tool"), canMove && current < tools.lastIndex) { current++ }
+            CarouselArrow(pointsLeft = false, t("components.inputWrapper.next-tool"), canMove && current < tools.lastIndex) { onCurrentChange(current + 1) }
         }
         if (open) {
-            Column(Modifier.fillMaxWidth().padding(top = Gutter.half)) { tool.content(value, onValueChange) }
+            Column(Modifier.fillMaxWidth().padding(top = Gutter.half)) { if (editor != null) editor.panel() else tool.content(value, onValueChange) }
         }
     }
 }

@@ -126,6 +126,10 @@ private val composeMessages: Map<String, String> = mapOf(
     "analysis.errors.empty" to "There's nothing to analyze yet. An episode needs a transcript first.",
     "analysis.errors.failed" to "The analysis didn't work. Try again in a little while.",
     "analysis.errors.timeout" to "The analysis is taking too long. Try again in a little while.",
+    // the rich text editor, a tool under a text field
+    "icons.rich-text" to "Rich text",
+    "richtext.image-address-prompt" to "What's the image's address?",
+    "richtext.unsupported" to "Some of this markdown (code, quotes, tables, and the like) can't be edited as rich text, so it's only shown here. Edit it in the field above.",
 )
 
 private val spanishComposeMessages: Map<String, String> = mapOf(
@@ -208,6 +212,10 @@ private val spanishComposeMessages: Map<String, String> = mapOf(
     "analysis.errors.empty" to "Todavía no hay nada que analizar. Un episodio necesita una transcripción primero.",
     "analysis.errors.failed" to "El análisis no funcionó. Inténtalo de nuevo dentro de un rato.",
     "analysis.errors.timeout" to "El análisis está tardando demasiado. Inténtalo de nuevo dentro de un rato.",
+    // the rich text editor, a tool under a text field
+    "icons.rich-text" to "Texto enriquecido",
+    "richtext.image-address-prompt" to "¿Cuál es la dirección de la imagen?",
+    "richtext.unsupported" to "Parte de este markdown (código, citas, tablas y similares) no se puede editar como texto enriquecido, así que aquí solo se muestra. Edítalo en el campo de arriba.",
 )
 
 private val frenchComposeMessages: Map<String, String> = mapOf(
@@ -290,6 +298,10 @@ private val frenchComposeMessages: Map<String, String> = mapOf(
     "analysis.errors.empty" to "Il n'y a encore rien à analyser. Un épisode a d'abord besoin d'une transcription.",
     "analysis.errors.failed" to "L'analyse n'a pas fonctionné. Réessayez dans un moment.",
     "analysis.errors.timeout" to "L'analyse prend trop de temps. Réessayez dans un moment.",
+    // the rich text editor, a tool under a text field
+    "icons.rich-text" to "Texte enrichi",
+    "richtext.image-address-prompt" to "Quelle est l'adresse de l'image ?",
+    "richtext.unsupported" to "Une partie de ce markdown (code, citations, tableaux, etc.) ne peut pas être modifiée en texte enrichi : elle n'est donc qu'affichée ici. Modifiez-la dans le champ ci-dessus.",
 )
 
 private fun translated(language: Language, key: String): String? = when (language) {
