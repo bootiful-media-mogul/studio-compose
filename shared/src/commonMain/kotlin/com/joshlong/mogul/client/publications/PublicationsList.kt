@@ -243,15 +243,7 @@ private fun OutcomeContentDialog(outcome: PublicationOutcome, onDismiss: () -> U
     MogulDialog(
         onDismissRequest = onDismiss,
         maxWidth = 640.dp,
-        buttons = { MogulButton(t("icons.close"), onClick = onDismiss) },
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                t("publications.outcomes.keys.${outcome.key}"),
-                Modifier.weight(1f),
-                color = palette.ink,
-                fontWeight = FontWeight.SemiBold,
-            )
+        buttons = {
             // once copied, the check says so until the dialog closes
             IconButton(
                 if (copied) MogulIcon.Checkbox else MogulIcon.Copy,
@@ -261,7 +253,10 @@ private fun OutcomeContentDialog(outcome: PublicationOutcome, onDismiss: () -> U
                     copied = true
                 },
             )
-        }
+            MogulButton(t("icons.close"), onClick = onDismiss)
+        },
+    ) {
+        Text(t("publications.outcomes.keys.${outcome.key}"), color = palette.ink, fontWeight = FontWeight.SemiBold)
         Box(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
             SelectionContainer {
                 Text(content, color = palette.ink)
