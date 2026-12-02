@@ -46,7 +46,7 @@ fun PodcastEpisodesScreen(podcastId: Long) {
     var podcast by remember { mutableStateOf<Podcast?>(null) }
     // the episodes arrive a page at a time, as the page is scrolled
     val episodes = remember(podcastId) {
-        Pager<PodcastEpisode>(key = { it.id }) { offset, limit -> Mogul.podcasts.podcastEpisodesPreviews(podcastId, offset, limit) }
+        Pager<PodcastEpisode>(key = { it.id }) { after, first -> Mogul.podcasts.podcastEpisodesPage(podcastId, after, first) }
     }
 
     LaunchedEffect(podcastId) {

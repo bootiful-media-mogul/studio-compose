@@ -26,9 +26,10 @@ import kotlinx.coroutines.launch
 private val loadAhead = 600.dp
 
 /**
- * a [Pager]'s rows, and under them whatever it's up to: loading, or why it couldn't. the
- * next page is sent for whenever the page's scroll ([LocalPageScroll]) nears its bottom, so a
- * first page too short to fill the window brings the next with it.
+ * a [Pager]'s rows, over them how many of how many there are, and under them whatever it's
+ * up to: loading, or why it couldn't. the next page is sent for whenever the page's scroll
+ * ([LocalPageScroll]) nears its bottom, so a first page too short to fill the window brings
+ * the next with it.
  */
 @Composable
 fun <T> PagedList(pager: Pager<T>, key: (T) -> Any, row: @Composable (T) -> Unit) {
@@ -46,6 +47,11 @@ fun <T> PagedList(pager: Pager<T>, key: (T) -> Any, row: @Composable (T) -> Unit
             // the scroll doesn't know how much longer the new rows made the page until they're laid out
             repeat(2) { withFrameNanos { } }
         }
+    }
+
+    // how far into the list the rows go, once the first page has counted it
+    pager.totalCount?.let { total ->
+        if (total > 0) Text(t("paging.count", "shown" to pager.items.size, "total" to total), color = palette.muted)
     }
 
     pager.items.forEach { item -> keyed(key(item)) { row(item) } }

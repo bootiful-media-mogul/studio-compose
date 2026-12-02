@@ -21,6 +21,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.style.TextDecoration
+import com.joshlong.mogul.client.ui.MogulButton
+import com.joshlong.mogul.client.ui.MogulDialog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,6 +76,7 @@ fun PublicationsList(
     publishingIds: Set<Long> = emptySet(),
 ) {
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var contentShown by remember { mutableStateOf<PublicationOutcome?>(null) }
     BoxWithConstraints(modifier.fillMaxWidth().padding(top = Gutter.full)) {
         // lays out by its own width, so it fits wherever it's put: too narrow for three dates
         // side by side, each date gets a line of its own, named by its label
@@ -87,7 +95,7 @@ fun PublicationsList(
                 PublicationRow(publication, narrow, unpublishable, onUnpublish, publication.publishing || publication.id in publishingIds)
                 Column(Modifier.padding(start = if (narrow) 0.dp else iconColumn, bottom = Gutter.half)) {
                     publication.outcomes.forEach { outcome ->
-                        OutcomeRow(publication, outcome, narrow) { errorMessage = it }
+                        OutcomeRow(publication, outcome, narrow, { errorMessage = it }, { contentShown = it })
                     }
                 }
             }
@@ -101,6 +109,7 @@ fun PublicationsList(
             containerColor = palette.raised,
         )
     }
+    contentShown?.let { outcome -> OutcomeContentDialog(outcome) { contentShown = null } }
 }
 
 @Composable
@@ -155,7 +164,13 @@ private fun LabeledDate(label: String, value: String) {
 }
 
 @Composable
-private fun OutcomeRow(publication: Publication, outcome: PublicationOutcome, narrow: Boolean, showError: (String) -> Unit) {
+private fun OutcomeRow(
+    publication: Publication,
+    outcome: PublicationOutcome,
+    narrow: Boolean,
+    showError: (String) -> Unit,
+    showContent: (PublicationOutcome) -> Unit,
+) {
     val gone = withdrawn(publication)
     Row(
         Modifier.fillMaxWidth().padding(start = if (narrow) 0.dp else Gutter.full, top = Gutter.third),
@@ -196,14 +211,61 @@ private fun OutcomeRow(publication: Publication, outcome: PublicationOutcome, na
                 Text(t("publications.outcomes.no-error-message"), color = palette.ink, maxLines = 1)
             }
         } else if (!outcome.preview.isNullOrBlank()) {
+            // the preview is one abbreviated line; the whole post, when the api has it, is a
+            // click away, where it can be read, selected, and copied to post again
+            val content = outcome.content
             Text(
                 outcome.preview,
-                Modifier.weight(1f),
+                Modifier.weight(1f).then(
+                    if (content.isNullOrBlank()) Modifier
+                    else Modifier
+                        .clickable(onClickLabel = t("publications.outcomes.content.show")) { showContent(outcome) }
+                        .pointerHoverIcon(PointerIcon.Hand)
+                ),
                 color = palette.ink.copy(alpha = 0.75f),
                 fontStyle = FontStyle.Italic,
+                textDecoration = if (content.isNullOrBlank()) null else TextDecoration.Underline,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+    }
+}
+
+/**
+ * the whole of what an outcome published, in a box over the page: long posts scroll, and the
+ * text is selectable, with a button to copy all of it
+ */
+@Composable
+private fun OutcomeContentDialog(outcome: PublicationOutcome, onDismiss: () -> Unit) {
+    val content = outcome.content ?: return
+    var copied by remember(outcome.id) { mutableStateOf(false) }
+    MogulDialog(
+        onDismissRequest = onDismiss,
+        maxWidth = 640.dp,
+        buttons = { MogulButton(t("icons.close"), onClick = onDismiss) },
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                t("publications.outcomes.keys.${outcome.key}"),
+                Modifier.weight(1f),
+                color = palette.ink,
+                fontWeight = FontWeight.SemiBold,
+            )
+            // once copied, the check says so until the dialog closes
+            IconButton(
+                if (copied) MogulIcon.Checkbox else MogulIcon.Copy,
+                t(if (copied) "publications.outcomes.content.copied" else "publications.outcomes.content.copy"),
+                onClick = {
+                    browser.copyToClipboard(content)
+                    copied = true
+                },
+            )
+        }
+        Box(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
+            SelectionContainer {
+                Text(content, color = palette.ink)
+            }
         }
     }
 }

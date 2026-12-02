@@ -166,6 +166,8 @@ data class PublicationOutcome(
     val serverErrorMessage: String? = null,
     val created: DateTime? = null,
     val preview: String? = null,
+    /** the whole of what went out, untouched; [preview] is its abbreviated, one-line rendition */
+    val content: String? = null,
 )
 
 @Serializable

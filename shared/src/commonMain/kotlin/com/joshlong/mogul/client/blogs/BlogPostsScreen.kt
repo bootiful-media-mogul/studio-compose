@@ -42,7 +42,7 @@ fun BlogPostsScreen(blogId: Long) {
     var blog by remember { mutableStateOf<Blog?>(null) }
     // the posts arrive a page at a time, as the page is scrolled
     val posts = remember(blogId) {
-        Pager<Post>(key = { it.id }) { offset, limit -> Mogul.blogs.blogPostPreviewsByBlog(blogId, offset, limit) }
+        Pager<Post>(key = { it.id }) { after, first -> Mogul.blogs.blogPostsPage(blogId, after, first) }
     }
 
     LaunchedEffect(blogId) { blog = Mogul.blogs.blogById(blogId) }

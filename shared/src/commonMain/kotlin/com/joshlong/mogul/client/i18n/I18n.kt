@@ -72,6 +72,7 @@ private val composeMessages: Map<String, String> = mapOf(
     "paging.loading" to "Loading…",
     "paging.failed" to "The rest couldn't be loaded: {message}",
     "paging.retry" to "Try again",
+    "paging.count" to "Showing {shown} of {total}",
     // the language the studio is shown in
     "settings.language.title" to "Language",
     "settings.language.label" to "Show Mogul in",
@@ -161,6 +162,7 @@ private val spanishComposeMessages: Map<String, String> = mapOf(
     "paging.loading" to "Cargando…",
     "paging.failed" to "No se pudo cargar el resto: {message}",
     "paging.retry" to "Reintentar",
+    "paging.count" to "Mostrando {shown} de {total}",
     "settings.language.title" to "Idioma",
     "settings.language.label" to "Mostrar Mogul en",
     "settings.language.hint" to "Se guarda en tu cuenta, así que te acompaña en todos tus dispositivos. Los resúmenes y los textos de la IA también se escriben en este idioma.",
@@ -247,6 +249,7 @@ private val frenchComposeMessages: Map<String, String> = mapOf(
     "paging.loading" to "Chargement…",
     "paging.failed" to "Le reste n'a pas pu être chargé : {message}",
     "paging.retry" to "Réessayer",
+    "paging.count" to "{shown} sur {total} affichés",
     "settings.language.title" to "Langue",
     "settings.language.label" to "Afficher Mogul en",
     "settings.language.hint" to "Enregistrée dans votre compte, elle vous suit sur tous vos appareils. Les résumés et les textes de l'IA sont eux aussi rédigés dans cette langue.",

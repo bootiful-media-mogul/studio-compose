@@ -218,14 +218,22 @@ class PodcastsService(private val client: GraphQlClient) {
         mapOf("title" to title), "createPodcast",
     )
 
-    /** the episodes, newest first: all of them, or one page when an offset and/or limit is given */
-    suspend fun podcastEpisodesPreviews(podcastId: Long, offset: Int? = null, limit: Int? = null): List<PodcastEpisode> = this.client.field(
+    /**
+     * a page of the episodes, newest first: [first] of them after the [after] cursor, with
+     * just what a row in the list shows. the first page also counts them all.
+     */
+    suspend fun podcastEpisodesPage(podcastId: Long, after: String?, first: Int): Connection<PodcastEpisode> = this.client.field(
         """
-        query GetPodcastEpisodesByPodcast(${'$'}podcastId: Int, ${'$'}offset: Int, ${'$'}limit: Int) {
-          podcastEpisodesByPodcast(podcastId: ${'$'}podcastId, offset: ${'$'}offset, limit: ${'$'}limit) { created, id, title, description, complete }
+        query GetPodcastEpisodesByPodcast(${'$'}podcastId: Int, ${'$'}first: Int, ${'$'}after: String, ${'$'}count: Boolean!) {
+          podcastEpisodesByPodcast(podcastId: ${'$'}podcastId, first: ${'$'}first, after: ${'$'}after) {
+            totalCount @include(if: ${'$'}count)
+            pageInfo { hasNextPage endCursor }
+            edges { cursor node { id title created } }
+          }
         }
         """,
-        mapOf("podcastId" to podcastId, "offset" to offset, "limit" to limit), "podcastEpisodesByPodcast",
+        mapOf("podcastId" to podcastId, "first" to first, "after" to after, "count" to (after == null)),
+        "podcastEpisodesByPodcast",
     )
 
     suspend fun transcribePodcastEpisodeSegment(podcastEpisodeSegmentId: Long): Boolean = this.client.field(
@@ -417,7 +425,7 @@ class AyrshareService(private val client: GraphQlClient) {
  */
 private const val PUBLICATION_FIELDS = """
   id, plugin, created, published, scheduled, url, state,
-  outcomes { id, created, success, url, key, serverErrorMessage, preview }
+  outcomes { id, created, success, url, key, serverErrorMessage, preview, content }
 """
 
 class DiagnosticsService(private val client: GraphQlClient) {
@@ -583,15 +591,22 @@ class BlogsService(private val client: GraphQlClient) {
         "mutation (\$content: String) { summarize(content: \$content) }", mapOf("content" to content), "summarize",
     )
 
-    /** the posts, newest first: all of them, or one page when an offset and/or limit is given */
-    suspend fun blogPostPreviewsByBlog(blogId: Long, offset: Int? = null, limit: Int? = null): List<Post> = this.client.field(
-        "query blogPostsByBlog(\$blogId: Int, \$offset: Int, \$limit: Int) { blogPostsByBlog(blogId: \$blogId, offset: \$offset, limit: \$limit) { id, title, content, summary, rssSlug, complete, visible, created } }",
-        mapOf("blogId" to blogId, "offset" to offset, "limit" to limit), "blogPostsByBlog",
-    )
-
-    suspend fun blogPostsByBlog(blogId: Long): List<Post> = this.client.field(
-        "query blogPostsByBlog(\$blogId: Int) { blogPostsByBlog(blogId: \$blogId) { id, title, content, summary, rssSlug, complete, visible, created, $COMPOSITION_FIELDS } }",
-        mapOf("blogId" to blogId), "blogPostsByBlog",
+    /**
+     * a page of the posts, newest first: [first] of them after the [after] cursor, with just
+     * what a row in the list shows. the first page also counts them all.
+     */
+    suspend fun blogPostsPage(blogId: Long, after: String?, first: Int): Connection<Post> = this.client.field(
+        """
+        query blogPostsByBlog(${'$'}blogId: Int, ${'$'}first: Int, ${'$'}after: String, ${'$'}count: Boolean!) {
+          blogPostsByBlog(blogId: ${'$'}blogId, first: ${'$'}first, after: ${'$'}after) {
+            totalCount @include(if: ${'$'}count)
+            pageInfo { hasNextPage endCursor }
+            edges { cursor node { id title created } }
+          }
+        }
+        """,
+        mapOf("blogId" to blogId, "first" to first, "after" to after, "count" to (after == null)),
+        "blogPostsByBlog",
     )
 
     suspend fun postById(postId: Long): Post = this.client.field(

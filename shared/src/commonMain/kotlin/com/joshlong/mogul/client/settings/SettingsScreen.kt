@@ -68,15 +68,23 @@ fun SettingsScreen() {
         edited.putAll(values)
     }
 
+    // send every changed field first and reload once at the end: reloading between fields would
+    // reset the fields not yet sent to what the server has, and they'd never be saved
     suspend fun save(page: SettingsPage) {
-        for (setting in page.settings) {
+        val changes = page.settings.mapNotNull { setting ->
             val key = keyOf(page.category, setting.name)
             val value = edited[key] ?: ""
-            if (loaded[key] != value) {
-                runCatching { Mogul.settings.updateSetting(page.category, setting.name, value) }
-                reload()
-            }
+            if (loaded[key] != value) setting.name to value else null
         }
+        if (changes.isEmpty()) return
+        for ((name, value) in changes) {
+            runCatching { Mogul.settings.updateSetting(page.category, name, value) }
+                .onFailure { println("could not save the setting ${page.category}/$name: ${it.message}") }
+        }
+        // the other sections keep whatever hasn't been saved in them yet
+        val pending = edited.filter { (key, value) -> !key.startsWith("${page.category}/") && loaded[key] != value }
+        reload()
+        edited.putAll(pending)
     }
 
     LaunchedEffect(Unit) { reload() }
