@@ -50,7 +50,8 @@ class GithubScreenshots {
             { "name": "github", "publishableType": "post", "schedulable": true },
             { "name": "blogPostAyrshare", "publishableType": "post", "schedulable": true } ] }"""
         "publicationsForPublishable" in query -> """{ "publicationsForPublishable": [] }"""
-        "canPublish" in query -> """{ "canPublish": true }"""
+        // as the api answers: the GitHub plugin can publish only with a repository and a path
+        "canPublish" in query -> """{ "canPublish": ${"repository" in query && "path" in query} }"""
         "postById" in query -> """{ "postById": { "id": 1, "title": "Spring Boot 4 is here", "content": "", "summary": "", "complete": true, "visible": true } }"""
         "settings" in query -> """{ "settings": [
             { "valid": true, "category": "github", "settings": [

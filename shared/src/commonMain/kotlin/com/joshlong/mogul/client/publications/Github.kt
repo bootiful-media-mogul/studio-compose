@@ -103,8 +103,10 @@ internal class GithubPlugin(scope: PublicationScope) : PublicationPlugin(scope, 
         }
     }
 
+    // configured means there's a token. not isPluginReady: the api can't publish without a
+    // repository and a path too, so asked with neither it always says no
     private suspend fun load() {
-        this.configured = this.scope.isPluginReady(emptyMap(), this.name)
+        this.configured = runCatching { Mogul.settings.settings() }.getOrNull()?.firstOrNull { it.category == this.name }?.valid == true
         this.repositories = if (this.configured) runCatching { Mogul.github.repositories() }.getOrDefault(emptyList()) else emptyList()
         this.loaded = true
     }
