@@ -36,4 +36,15 @@ class GithubTest {
         assertNull(normalizeGithubPath("_posts/./a.md"))
         assertNull(normalizeGithubPath(" / "))
     }
+
+    @Test
+    fun splitsAPathIntoItsFolderAndNameAndBackAgain() {
+        assertEquals("_posts" to "2026-12-10-a.md", splitGithubPath("_posts/2026-12-10-a.md"))
+        assertEquals("content/blog" to "a.md", splitGithubPath("/content//blog/a.md"))
+        assertEquals("" to "README.md", splitGithubPath("README.md"))
+        assertEquals("_posts/a.md", joinGithubPath("_posts", "a.md"))
+        assertEquals("a.md", joinGithubPath("", "a.md"))
+        // a name can carry folders of its own
+        assertEquals("_posts/2026/a.md", joinGithubPath("_posts", "2026/a.md"))
+    }
 }

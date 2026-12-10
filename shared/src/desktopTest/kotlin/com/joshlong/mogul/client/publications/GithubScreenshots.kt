@@ -10,11 +10,14 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
+import com.joshlong.mogul.client.platform.browser
 import com.joshlong.mogul.client.settings.SettingsScreen
 import com.joshlong.mogul.client.theme.MogulTheme
 import com.joshlong.mogul.client.theme.palette
@@ -40,10 +43,33 @@ class GithubScreenshots {
     private val out = System.getenv("MOGUL_SCREENSHOTS")?.let { File(it) }
 
     private fun answer(query: String): String = when {
+        "githubFolder" in query && "\"path\":\"_posts\"" in query -> """{ "githubFolder": [
+            { "name": "drafts", "path": "_posts/drafts", "type": "dir" },
+            { "name": "2026-11-01-spring-ai-1-1.md", "path": "_posts/2026-11-01-spring-ai-1-1.md", "type": "file" },
+            { "name": "2026-11-20-this-week-in-spring.md", "path": "_posts/2026-11-20-this-week-in-spring.md", "type": "file" },
+            { "name": "2026-12-08-twis-dec-8th.md", "path": "_posts/2026-12-08-twis-dec-8th.md", "type": "file" } ] }"""
+        "githubFolder" in query -> """{ "githubFolder": [
+            { "name": "_layouts", "path": "_layouts", "type": "dir" },
+            { "name": "_posts", "path": "_posts", "type": "dir" },
+            { "name": "assets", "path": "assets", "type": "dir" },
+            { "name": "_config.yml", "path": "_config.yml", "type": "file" },
+            { "name": "index.md", "path": "index.md", "type": "file" } ] }"""
+        "githubOwners" in query -> """{ "githubOwners": [
+            { "login": "joshlong", "organization": false },
+            { "login": "bootiful-media-mogul", "organization": true },
+            { "login": "spring-projects", "organization": true } ] }"""
+        "githubRepositories" in query && "spring-projects" in query -> """{ "githubRepositories": [ ${
+            listOf("spring-boot", "spring-framework", "spring-ai", "spring-security", "spring-data-jpa", "spring-integration", "spring-batch",
+                "spring-session", "spring-graphql", "spring-modulith", "spring-cloud-gateway", "spring-io", "spring-io-blog", "spring-petclinic",
+                "spring-amqp", "spring-kafka", "spring-shell", "spring-vault", "spring-ws", "spring-hateoas", "spring-restdocs",
+                "spring-authorization-server", "spring-grpc", "spring-pulsar", "spring-ldap", "spring-retry", "spring-statemachine",
+                "spring-webflow", "spring-data-redis", "spring-data-mongodb")
+                .joinToString(",") { """{ "fullName": "spring-projects/$it", "defaultBranch": "main", "isPrivate": ${it == "spring-io-blog"} }""" }
+        } ] }"""
         "githubRepositories" in query -> """{ "githubRepositories": [
             { "fullName": "joshlong/joshlong.github.io", "defaultBranch": "main", "isPrivate": false },
             { "fullName": "joshlong/mogul-github-publisher-test", "defaultBranch": "main", "isPrivate": true },
-            { "fullName": "bootiful-media-mogul/blog", "defaultBranch": "main", "isPrivate": false } ] }"""
+            { "fullName": "joshlong/notes", "defaultBranch": "main", "isPrivate": false } ] }"""
         "publisherPlugins" in query -> """{ "publisherPlugins": [
             { "name": "blogPostMarkdownFile", "publishableType": "post", "schedulable": false },
             { "name": "wordpress", "publishableType": "post", "schedulable": true },
@@ -111,21 +137,31 @@ class GithubScreenshots {
         if (this.out == null) return
         withStandIn {
             runDesktopComposeUiTest(1000, 900) {
+                // nothing remembered from an earlier run: it starts at the token's own account
+                browser.localSet("github-publish-repository", "")
+                browser.localSet("github-publish-path", "")
                 setContent {
                     MogulTheme { Box(Modifier.fillMaxSize().background(palette.bg).padding(24.dp)) { PublicationsSection("post", 1L, showExistingPublications = false) } }
                 }
                 waitUntil(timeoutMillis = 10_000) { onAllNodes(hasContentDescription("GitHub")).fetchSemanticsNodes().isNotEmpty() }
                 onAllNodes(hasContentDescription("GitHub"))[0].performClick()
-                waitUntil(timeoutMillis = 10_000) { onAllNodes(hasText("joshlong/", substring = true)).fetchSemanticsNodes().isNotEmpty() || onAllNodes(hasText("Choose a repository")).fetchSemanticsNodes().isNotEmpty() }
+                // step one is the token's own account, and its repositories
+                waitUntil(timeoutMillis = 10_000) { onAllNodes(hasText("notes")).fetchSemanticsNodes().isNotEmpty() }
+                save("github-1-repositories")
+                // the accounts and organizations
+                onAllNodes(hasText("joshlong (you)"))[0].performClick()
                 waitForIdle()
-                save("github-publish-panel")
-                // the picker, open
-                onAllNodes(hasText("Choose a repository"))[0].performClick()
+                save("github-2-owners")
+                onAllNodes(hasText("spring-projects"))[0].performClick()
+                // a long list gets a filter
+                waitUntil(timeoutMillis = 10_000) { onAllNodes(hasText("spring-boot")).fetchSemanticsNodes().isNotEmpty() }
+                save("github-3-many-repositories")
+                onAllNodes(hasSetTextAction())[0].performTextInput("io")
                 waitForIdle()
-                save("github-publish-panel-picker")
-                onAllNodes(hasText("joshlong/mogul-github-publisher-test (private)"))[0].performClick()
-                waitForIdle()
-                save("github-publish-panel-ready")
+                save("github-4-filtered")
+                onAllNodes(hasText("spring-io-blog (private)"))[0].performClick()
+                waitUntil(timeoutMillis = 10_000) { onAllNodes(hasText("2026-12-08-twis-dec-8th.md")).fetchSemanticsNodes().isNotEmpty() }
+                save("github-5-folder")
             }
         }
     }

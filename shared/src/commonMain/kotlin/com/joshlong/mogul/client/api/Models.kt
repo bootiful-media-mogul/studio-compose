@@ -321,9 +321,17 @@ data class Highlight(
 @Serializable
 data class EntityContext(val resolvedType: String, val context: Map<String, Long>)
 
+/** an account the GitHub publisher's token can write as: its own, or an organization */
+@Serializable
+data class GithubOwner(val login: String = "", val organization: Boolean = false)
+
 /** a repository the GitHub publisher's token can write to */
 @Serializable
 data class GithubRepository(val fullName: String = "", val defaultBranch: String? = null, val isPrivate: Boolean = false)
+
+/** something in a folder of a GitHub repository: type is dir or file */
+@Serializable
+data class GithubEntry(val name: String = "", val path: String = "", val type: String = "")
 
 @Serializable
 data class WordPressStatus(val displayName: String? = null, val connected: Boolean = false, val id: Long = 0)

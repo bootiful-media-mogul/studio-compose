@@ -721,9 +721,21 @@ class EntityContextsService(private val client: GraphQlClient) {
 
 class GithubService(private val client: GraphQlClient) {
 
-    /** the repositories the token in the settings can write to; none without one */
-    suspend fun repositories(): List<GithubRepository> = this.client.field(
-        "query { githubRepositories { fullName, defaultBranch, isPrivate } }", emptyMap(), "githubRepositories",
+    /** who the token in the settings can write as: its own account, then its organizations */
+    suspend fun owners(): List<GithubOwner> = this.client.field(
+        "query { githubOwners { login, organization } }", emptyMap(), "githubOwners",
+    )
+
+    /** the repositories of one of those that the token can write to, newest pushed first */
+    suspend fun repositories(owner: GithubOwner): List<GithubRepository> = this.client.field(
+        "query (\$owner: String, \$organization: Boolean) { githubRepositories(owner: \$owner, organization: \$organization) { fullName, defaultBranch, isPrivate } }",
+        mapOf("owner" to owner.login, "organization" to owner.organization), "githubRepositories",
+    )
+
+    /** what's in a folder of a repository (blank for the top), folders first */
+    suspend fun folder(repository: String, path: String): List<GithubEntry> = this.client.field(
+        "query (\$repository: String, \$path: String) { githubFolder(repository: \$repository, path: \$path) { name, path, type } }",
+        mapOf("repository" to repository, "path" to path), "githubFolder",
     )
 }
 
