@@ -71,17 +71,29 @@
          supported, and the JS build otherwise. Safari 27 supports it, yet runs the Wasm build
          wrong: after enough relayouts (a few window resizes do it) every element is drawn at
          x=0, while the JS build of the same code stays correct. so WebKit, which is Safari and
-         every browser on iOS, gets the JS build. the dev server has no originJsWebApp.js, so
-         there it falls back to webApp.js -->
+         every browser on iOS, gets the JS build. the Wasm dev server has no originJsWebApp.js,
+         so there it falls back to webApp.js, with a banner saying to use the JS dev server -->
     <script>
       (function () {
         var agent = navigator.userAgent
         var webkit = /AppleWebKit/.test(agent) && !/Chrome|Chromium|Edg/.test(agent)
+        // only the Wasm dev server has no originJsWebApp.js: a deployment always does. say so,
+        // or the page just falls apart a few resizes later with nothing to say why
+        function warn() {
+          var note = document.createElement('div')
+          note.textContent = 'Safari is running the Wasm build, which WebKit lays out wrong. ' +
+            'For Safari, run ./gradlew :webApp:jsBrowserDevelopmentRun --continuous instead.'
+          note.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:2147483647;padding:6px 12px;' +
+            'background:#b3261e;color:#fff;font:13px -apple-system,sans-serif;text-align:center'
+          note.onclick = function () { note.remove() }
+          // on <html>, not <body>: Compose takes the body over when it starts
+          document.documentElement.appendChild(note)
+        }
         function load(src, fallback) {
           var script = document.createElement('script')
           script.type = 'application/javascript'
           script.src = src
-          if (fallback) script.onerror = function () { script.remove(); load(fallback) }
+          if (fallback) script.onerror = function () { script.remove(); warn(); load(fallback) }
           document.body.appendChild(script)
         }
         if (webkit) load('/originJsWebApp.js', '/webApp.js')

@@ -11,11 +11,17 @@ The dev server therefore listens where Vite used to, on `127.0.0.1:5173` (see `w
 
 ```bash
 ./gradlew :webApp:wasmJsBrowserDevelopmentRun --continuous   # dev server on :5173, behind the gateway on :1010
+./gradlew :webApp:jsBrowserDevelopmentRun --continuous       # the same, with the JS build: use this one for Safari
 ./gradlew :webApp:wasmJsBrowserDistribution                  # production build, in webApp/build/dist/wasmJs/productionExecutable
 ./gradlew :shared:wasmJsTest                                 # tests
 ```
 
 Start the gateway and api as you would for the Vue client, then open `http://127.0.0.1:1010`.
+
+Safari lays out the Wasm build wrong: after a few relayouts, such as resizing the window, every element is drawn at the left edge.
+A deployment serves Safari (and every iOS browser) the JS build instead, but the Wasm dev server has no JS build to give it, so it shows a banner saying so.
+Use the JS dev server when developing in Safari, and the Wasm one in Chrome or Firefox.
+Each rebuilds in about the same time.
 
 A production build is static files, served the way the Vue client's are: `/config.js` is answered from the environment (`window.MOGUL_API_URL`), and every unknown path falls back to `index.html`.
 nginx must serve `.wasm` as `application/wasm`.
