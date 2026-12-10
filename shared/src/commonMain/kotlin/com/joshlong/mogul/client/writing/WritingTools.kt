@@ -76,6 +76,7 @@ import coil3.compose.rememberAsyncImagePainter
 import coil3.network.ktor3.KtorNetworkFetcherFactory
 import coil3.request.ImageRequest
 import com.joshlong.mogul.client.platform.browser
+import com.joshlong.mogul.client.publications.formatNumber
 import com.joshlong.mogul.client.ui.FieldEditor
 import com.joshlong.mogul.client.ui.fieldTextStyle
 import com.mohamedrejeb.richeditor.annotation.ExperimentalRichTextApi
@@ -92,9 +93,13 @@ import org.jetbrains.compose.resources.painterResource
 import coil3.ImageLoader as CoilImageLoader
 import coil3.size.Size as CoilSize
 
-/** the writing assistant (WritingAssistant.vue), as a tool under a text field */
-fun writingAssistantTool(): InputTool =
-    InputTool(MogulIcon.Rewrite, t("icons.writing-assistant")) { value, onValueChange -> WritingAssistant(value, onValueChange) }
+/**
+ * the writing assistant (WritingAssistant.vue), as a tool under a text field. [limits] are the
+ * lengths the field's text has to fit, if it knows any, offered as one-tap choices under
+ * Rewrite > Concise
+ */
+fun writingAssistantTool(limits: List<CharacterLimit> = emptyList()): InputTool =
+    InputTool(MogulIcon.Rewrite, t("icons.writing-assistant")) { value, onValueChange -> WritingAssistant(value, onValueChange, limits) }
 
 /**
  * the rich text editor, as a tool under a text field, where Markdown.vue's toolbar and preview
@@ -105,11 +110,9 @@ fun richTextTool(): InputTool =
     InputTool(MogulIcon.Markdown, t("icons.rich-text"), edit = { value, selection, onValueChange -> rememberRichTextFieldEditor(value, selection, onValueChange) })
 
 /** both, as InputTools.vue put them under a long text field */
-fun writingTools(): List<InputTool> = listOf(writingAssistantTool(), richTextTool())
+fun writingTools(limits: List<CharacterLimit> = emptyList()): List<InputTool> = listOf(writingAssistantTool(limits), richTextTool())
 
 private enum class ActiveTool { None, Rewrite, Ai }
-
-private const val MAX_CHARACTERS_KEY = "writing-assistant-concise-max-characters"
 
 // one answer, and two more chances to fix it
 private const val MAX_REWRITE_TRIES = 3
@@ -132,16 +135,15 @@ Instruction: $instruction
 $existing"""
 
 @Composable
-private fun WritingAssistant(value: String, onValueChange: (String) -> Unit) {
+private fun WritingAssistant(value: String, onValueChange: (String) -> Unit, limits: List<CharacterLimit>) {
     val scope = rememberCoroutineScope()
     var activeTool by remember { mutableStateOf(ActiveTool.None) }
     var previous by remember { mutableStateOf("") }
     var proposalApprovalRequired by remember { mutableStateOf(false) }
     var prompt by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
-    // Rewrite > Concise asks how short before it rewrites; the answer is remembered for next time
+    // Rewrite > Concise opens a row of its own: how short, each a single tap
     var conciseOpen by remember { mutableStateOf(false) }
-    var maxCharacters by remember { mutableStateOf(browser.localGet(MAX_CHARACTERS_KEY) ?: "") }
     // what's still wrong with a proposal the ai couldn't get right, to say beside accept and revert
     var shortfall by remember { mutableStateOf<String?>(null) }
 
@@ -190,11 +192,9 @@ private fun WritingAssistant(value: String, onValueChange: (String) -> Unit) {
         }
     }
 
-    fun concise() {
+    fun concise(limit: Int?) {
         val text = value.trim()
         if (text.isEmpty()) return
-        val limit = maxCharacters.trim().toIntOrNull()?.takeIf { it > 0 }
-        browser.localSet(MAX_CHARACTERS_KEY, limit?.toString() ?: "")
         askChecked(concisePrompt(text, limit), text, limit)
     }
 
@@ -271,25 +271,22 @@ private fun WritingAssistant(value: String, onValueChange: (String) -> Unit) {
                     }
                 }
                 if (conciseOpen) {
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(Gutter.radius)).background(palette.panelBg).padding(Gutter.half),
-                        horizontalArrangement = Arrangement.spacedBy(Gutter.half),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        MogulTextField(
-                            maxCharacters,
-                            { typed -> maxCharacters = typed.filter { it.isDigit() }.take(6) },
-                            Modifier.weight(1f),
-                            placeholder = t("writingassistant.max-characters"),
-                            enabled = !working,
-                            keyboardType = KeyboardType.Number,
-                            onSubmit = { concise() },
-                        )
-                        MogulButton(
-                            if (working) t("writingassistant.buttons.generating") else t("writingassistant.buttons.rewrite"),
-                            onClick = { concise() },
-                            enabled = !working,
-                        )
+                    // every choice rewrites right away: the plain one, half as long, and whatever
+                    // the field says its text has to fit and doesn't yet
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Gutter.third)) {
+                        ToolButton(null, t("writingassistant.buttons.shorter"), active = true, enabled = !working, modifier = Modifier.weight(1f)) { concise(null) }
+                        halfOf(value)?.let { half ->
+                            ToolButton(null, t("writingassistant.buttons.half"), active = true, enabled = !working, modifier = Modifier.weight(1f)) { concise(half) }
+                        }
+                        limitChoices(value, limits).forEach { limit ->
+                            ToolButton(
+                                null,
+                                t("writingassistant.buttons.fits", "label" to limit.label, "max" to formatNumber(limit.max)),
+                                active = true,
+                                enabled = !working,
+                                modifier = Modifier.weight(1f),
+                            ) { concise(limit.max) }
+                        }
                     }
                 }
             }
@@ -328,7 +325,7 @@ private fun WritingAssistant(value: String, onValueChange: (String) -> Unit) {
  * row gives it its width and the row's height, so a label that wraps keeps the buttons even
  */
 @Composable
-private fun ToolButton(icon: MogulIcon, label: String, active: Boolean, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun ToolButton(icon: MogulIcon?, label: String, active: Boolean, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(
         modifier
             .fillMaxHeight()
@@ -338,7 +335,7 @@ private fun ToolButton(icon: MogulIcon, label: String, active: Boolean, enabled:
             .padding(horizontal = Gutter.half, vertical = Gutter.third),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon, null, size = 20.dp, tint = if (enabled) palette.ink else palette.muted)
+        if (icon != null) Icon(icon, null, size = 20.dp, tint = if (enabled) palette.ink else palette.muted)
         Text(label, color = if (enabled) palette.ink else palette.muted, fontSize = TextSize.sm, textAlign = TextAlign.Center)
     }
 }

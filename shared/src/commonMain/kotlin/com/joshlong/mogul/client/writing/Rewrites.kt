@@ -20,6 +20,34 @@ fun linksIn(text: String): List<String> =
 fun linksLost(original: String, rewritten: String): List<String> = linksIn(original).filter { it !in rewritten }
 
 /**
+ * a length a field's text has to fit, which the field offers to Rewrite > Concise as a
+ * one-tap choice: "Fits {label} · {max}". [label] says what it's for, like the platforms a
+ * post goes to
+ */
+data class CharacterLimit(val label: String, val max: Int)
+
+// more choices than this and the row stops being a glance
+private const val MAX_LIMIT_CHOICES = 3
+
+/**
+ * the limits worth offering for [text], strictest first: only those it doesn't already fit,
+ * limits of the same length as one choice labelled with everything they're for, and only
+ * the strictest few
+ */
+fun limitChoices(text: String, limits: List<CharacterLimit>): List<CharacterLimit> =
+    limits.filter { text.trim().length > it.max }
+        .groupBy { it.max }
+        .entries
+        .sortedBy { it.key }
+        .map { (max, same) -> CharacterLimit(same.map { it.label }.distinct().joinToString(", "), max) }
+        .take(MAX_LIMIT_CHOICES)
+
+/** Rewrite > Concise > Half: a limit of half what's there, for text long enough to halve */
+fun halfOf(text: String): Int? = (text.trim().length / 2).takeIf { it >= MIN_HALF }
+
+private const val MIN_HALF = 20
+
+/**
  * Rewrite > Concise: shorter, and, when [maxCharacters] is given, shorter than that. links
  * survive either way: dropping one is the easiest way to save characters, and the worst
  */

@@ -66,6 +66,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.joshlong.mogul.client.writing.CharacterLimit
 import com.joshlong.mogul.client.writing.writingTools
 import com.joshlong.mogul.client.i18n.t
 import com.joshlong.mogul.client.i18n.tc
@@ -403,11 +404,14 @@ fun MogulTextField(
     withWritingTools: Boolean = !password && takesProse(keyboardType),
     onSubmit: (() -> Unit)? = null,
     textStyle: TextStyle? = null,
+    // the lengths this field's text has to fit, if it knows any: the writing tools offer each
+    // as a one-tap Rewrite > Concise
+    limits: List<CharacterLimit> = emptyList(),
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val count = if (value.isEmpty()) t("components.inputWrapper.empty") else tc("components.inputWrapper.character-count", value.length)
-    val tools = if (withWritingTools) tools + writingTools() else tools
+    val tools = if (withWritingTools) tools + writingTools(limits) else tools
     // which tool the carousel shows, and whether it's open: a tool that edits the field's text
     // takes the field's place while it's open
     var current by rememberSaveable { mutableStateOf(0) }

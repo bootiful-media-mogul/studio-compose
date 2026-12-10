@@ -55,6 +55,7 @@ import com.joshlong.mogul.client.ui.ListenForNotification
 import com.joshlong.mogul.client.ui.MogulButton
 import com.joshlong.mogul.client.ui.MogulIcon
 import com.joshlong.mogul.client.ui.MogulTextField
+import com.joshlong.mogul.client.writing.CharacterLimit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
@@ -108,6 +109,9 @@ internal class AyrsharePlugin(scope: PublicationScope, name: String, private val
     private fun platformLabel(platform: String) = t("publications.plugins.${this.name}.platforms.$platform.label")
 
     private fun platformShortLabel(platform: String) = t("publications.plugins.${this.name}.platforms.$platform.shortLabel")
+
+    private fun characterLimit(platform: String) =
+        ayrshareLimit(platform, this.twitterPremium)?.let { CharacterLimit(platformShortLabel(platform), it) }
 
     private fun formattedLimit(platform: String) = ayrshareLimit(platform, this.twitterPremium)?.let { formatNumber(it) } ?: ""
 
@@ -421,6 +425,8 @@ internal class AyrsharePlugin(scope: PublicationScope, name: String, private val
                     minLines = 8,
                     enabled = !this@AyrsharePlugin.publishing,
                     showCount = true,
+                    // the shared text has to fit every platform still using it
+                    limits = draft.selected.filter { !isCustomized(draft, it) }.mapNotNull { characterLimit(it) },
                 )
                 Column(Modifier.padding(bottom = Gutter.full), verticalArrangement = Arrangement.spacedBy(Gutter.third)) {
                     val sharedPlatforms = draft.selected.filter { !isCustomized(draft, it) }
@@ -457,6 +463,7 @@ internal class AyrsharePlugin(scope: PublicationScope, name: String, private val
                     minLines = 8,
                     enabled = !this@AyrsharePlugin.publishing,
                     showCount = true,
+                    limits = listOfNotNull(characterLimit(open)),
                 )
                 this@AyrsharePlugin.compositions.firstOrNull { it.platform == open }?.let { c ->
                     CompositionPanel(c.composition.id)

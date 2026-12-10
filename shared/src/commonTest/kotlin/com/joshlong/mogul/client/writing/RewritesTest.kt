@@ -41,6 +41,33 @@ class RewritesTest {
     }
 
     @Test
+    fun offersTheStrictestLimitsTheTextDoesntFitAlreadyOneChoicePerLength() {
+        val text = "x".repeat(2000)
+        val limits = listOf(
+            CharacterLimit("LinkedIn", 3000),
+            CharacterLimit("X", 280),
+            CharacterLimit("Threads", 500),
+            CharacterLimit("Bluesky", 300),
+            CharacterLimit("Pinterest", 500),
+            CharacterLimit("Instagram", 2200),
+            CharacterLimit("GMB", 1500),
+        )
+        assertEquals(
+            listOf(CharacterLimit("X", 280), CharacterLimit("Bluesky", 300), CharacterLimit("Threads, Pinterest", 500)),
+            limitChoices(text, limits),
+        )
+        // text that fits them all has nothing to fit
+        assertEquals(emptyList(), limitChoices("short", limits))
+        assertEquals(listOf(CharacterLimit("X", 280)), limitChoices("x".repeat(290), limits))
+    }
+
+    @Test
+    fun halvesOnlyTextLongEnoughToHalve() {
+        assertEquals(50, halfOf("x".repeat(100)))
+        assertNull(halfOf("too short to halve"))
+    }
+
+    @Test
     fun anAnswerThatsTooLongOrLostALinkIsSentBackWithWhatsWrong() {
         val good = "Boot 4: https://spring.io/blog/boot-4 https://docs.spring.io/boot"
         assertNull(rewriteProblems(this.abstract, good, 100))
