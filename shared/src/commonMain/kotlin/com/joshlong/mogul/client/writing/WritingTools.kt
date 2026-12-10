@@ -109,6 +109,11 @@ fun writingTools(): List<InputTool> = listOf(writingAssistantTool(), richTextToo
 
 private enum class ActiveTool { None, Rewrite, Ai }
 
+private const val MAX_CHARACTERS_KEY = "writing-assistant-concise-max-characters"
+
+// one answer, and two more chances to fix it
+private const val MAX_REWRITE_TRIES = 3
+
 private fun aiPrompt(instruction: String, text: String) = """$instruction Return only the new text, and nothing else.
         ==========================================
         $text
@@ -134,6 +139,11 @@ private fun WritingAssistant(value: String, onValueChange: (String) -> Unit) {
     var proposalApprovalRequired by remember { mutableStateOf(false) }
     var prompt by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
+    // Rewrite > Concise asks how short before it rewrites; the answer is remembered for next time
+    var conciseOpen by remember { mutableStateOf(false) }
+    var maxCharacters by remember { mutableStateOf(browser.localGet(MAX_CHARACTERS_KEY) ?: "") }
+    // what's still wrong with a proposal the ai couldn't get right, to say beside accept and revert
+    var shortfall by remember { mutableStateOf<String?>(null) }
 
     // every ai answer is a proposal: the text changes, and the user accepts or reverts it
     fun propose(updated: String) {
@@ -145,8 +155,47 @@ private fun WritingAssistant(value: String, onValueChange: (String) -> Unit) {
     fun reset() {
         proposalApprovalRequired = false
         activeTool = ActiveTool.None
+        conciseOpen = false
+        shortfall = null
         prompt = ""
         working = false
+    }
+
+    // a rewrite whose answer can be checked is asked again, told what was wrong, until it's
+    // right or it's had enough tries; the last answer is proposed either way, with what's
+    // still wrong with it
+    fun askChecked(request: String, original: String, limit: Int?) {
+        if (working) return
+        working = true
+        scope.launch {
+            try {
+                var answer = Mogul.ai.chat(request)
+                var problems = rewriteProblems(original, answer, limit)
+                var tries = 1
+                while (problems != null && tries < MAX_REWRITE_TRIES) {
+                    answer = Mogul.ai.chat(retryPrompt(request, answer, problems))
+                    problems = rewriteProblems(original, answer, limit)
+                    tries++
+                }
+                shortfall = if (problems == null) null
+                else buildList {
+                    if (limit != null && answer.length > limit) add(t("writingassistant.over-limit", "count" to answer.length, "limit" to limit))
+                    val lost = linksLost(original, answer)
+                    if (lost.isNotEmpty()) add(t("writingassistant.links-lost", "links" to lost.joinToString(", ")))
+                }.joinToString(" ")
+                propose(answer)
+            } finally {
+                working = false
+            }
+        }
+    }
+
+    fun concise() {
+        val text = value.trim()
+        if (text.isEmpty()) return
+        val limit = maxCharacters.trim().toIntOrNull()?.takeIf { it > 0 }
+        browser.localSet(MAX_CHARACTERS_KEY, limit?.toString() ?: "")
+        askChecked(concisePrompt(text, limit), text, limit)
     }
 
     fun ask(question: String) {
@@ -167,24 +216,27 @@ private fun WritingAssistant(value: String, onValueChange: (String) -> Unit) {
     }
 
     if (proposalApprovalRequired) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Gutter.half, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-            Text(t("buttons.accept"), Modifier.clickable(role = Role.Button) { reset() }, color = palette.ink, fontWeight = FontWeight.SemiBold, fontSize = TextSize.sm)
-            Text("|", color = palette.muted, fontSize = TextSize.sm)
-            Text(
-                t("buttons.revert"),
-                Modifier.clickable(role = Role.Button) {
-                    onValueChange(previous)
-                    reset()
-                },
-                color = palette.ink,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = TextSize.sm,
-            )
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Gutter.third)) {
+            shortfall?.let { Text(it, Modifier.fillMaxWidth(), color = palette.danger, fontSize = TextSize.sm, textAlign = TextAlign.Center) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Gutter.half, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                Text(t("buttons.accept"), Modifier.clickable(role = Role.Button) { reset() }, color = palette.ink, fontWeight = FontWeight.SemiBold, fontSize = TextSize.sm)
+                Text("|", color = palette.muted, fontSize = TextSize.sm)
+                Text(
+                    t("buttons.revert"),
+                    Modifier.clickable(role = Role.Button) {
+                        onValueChange(previous)
+                        reset()
+                    },
+                    color = palette.ink,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = TextSize.sm,
+                )
+            }
         }
         return
     }
 
-    // the tools span the panel, under the carousel that opened it: each row of three buttons
+    // the tools span the panel, under the carousel that opened it: each row of buttons
     // splits the width evenly, so the rewrite styles line up under the tools that open them
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Gutter.third), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Gutter.third)) {
@@ -208,10 +260,38 @@ private fun WritingAssistant(value: String, onValueChange: (String) -> Unit) {
             }
         }
         when (activeTool) {
-            ActiveTool.Rewrite -> Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Gutter.third)) {
-                ToolButton(MogulIcon.Friendly, t("writingassistant.buttons.friendly"), active = true, enabled = !working, modifier = Modifier.weight(1f)) { rewrite("to be more friendly in tone") }
-                ToolButton(MogulIcon.Concise, t("writingassistant.buttons.concise"), active = true, enabled = !working, modifier = Modifier.weight(1f)) { rewrite("to be more concise") }
-                ToolButton(MogulIcon.Professional, t("writingassistant.buttons.professional"), active = true, enabled = !working, modifier = Modifier.weight(1f)) { rewrite("to sound more professional") }
+            ActiveTool.Rewrite -> {
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Gutter.third)) {
+                    ToolButton(MogulIcon.Friendly, t("writingassistant.buttons.friendly"), active = true, enabled = !working, modifier = Modifier.weight(1f)) { rewrite("to be more friendly in tone") }
+                    ToolButton(MogulIcon.Concise, t("writingassistant.buttons.concise"), active = !conciseOpen, enabled = !working, modifier = Modifier.weight(1f)) { conciseOpen = !conciseOpen }
+                    ToolButton(MogulIcon.Professional, t("writingassistant.buttons.professional"), active = true, enabled = !working, modifier = Modifier.weight(1f)) { rewrite("to sound more professional") }
+                    ToolButton(MogulIcon.Engage, t("writingassistant.buttons.call-to-action"), active = true, enabled = !working, modifier = Modifier.weight(1f)) {
+                        val text = value.trim()
+                        if (text.isNotEmpty()) askChecked(callToActionPrompt(text), text, null)
+                    }
+                }
+                if (conciseOpen) {
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(Gutter.radius)).background(palette.panelBg).padding(Gutter.half),
+                        horizontalArrangement = Arrangement.spacedBy(Gutter.half),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MogulTextField(
+                            maxCharacters,
+                            { typed -> maxCharacters = typed.filter { it.isDigit() }.take(6) },
+                            Modifier.weight(1f),
+                            placeholder = t("writingassistant.max-characters"),
+                            enabled = !working,
+                            keyboardType = KeyboardType.Number,
+                            onSubmit = { concise() },
+                        )
+                        MogulButton(
+                            if (working) t("writingassistant.buttons.generating") else t("writingassistant.buttons.rewrite"),
+                            onClick = { concise() },
+                            enabled = !working,
+                        )
+                    }
+                }
             }
             ActiveTool.Ai -> Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(Gutter.radius)).background(palette.panelBg).padding(Gutter.half),

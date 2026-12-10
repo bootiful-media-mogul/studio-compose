@@ -48,6 +48,7 @@ enum class MogulIcon(val resource: DrawableResource) {
     Close(Res.drawable.ic_close),
     Collapse(Res.drawable.ic_collapse),
     Concise(Res.drawable.ic_concise),
+    Engage(Res.drawable.ic_engage),
     Copy(Res.drawable.ic_copy),
     Delete(Res.drawable.ic_delete),
     Down(Res.drawable.ic_down),
