@@ -298,6 +298,7 @@ internal val frenchMessages: Map<String, String> = buildMap {
     put("publications.plugins.blogPost.description", "Publier l'épisode comme article de blog")
     put("publications.plugins.publish", "Publier")
     put("publications.plugins.github.title", "GitHub")
+    put("publications.plugins.github.description", "Écrit cet article, tel quel, dans un fichier d'un dépôt GitHub. GitHub Pages, ou ce qui construit votre site, s'occupe du reste.")
     put("publications.plugins.github.token", "Jeton d'accès personnel (avec Contents : lecture et écriture)")
     put("publications.plugins.github.publish", "Publier sur GitHub")
     put("publications.plugins.github.publishing", "Publication sur GitHub")
