@@ -80,6 +80,9 @@ internal class AyrsharePlugin(scope: PublicationScope, name: String, private val
 
     private var selected by mutableStateOf<List<String>>(emptyList())
 
+    /** whether the settings say the X account takes long posts */
+    private var twitterPremium by mutableStateOf(false)
+
     private var shared by mutableStateOf("")
 
     private val overrides = mutableStateMapOf<String, String>()
@@ -93,6 +96,7 @@ internal class AyrsharePlugin(scope: PublicationScope, name: String, private val
             overrides = this.overrides.toMap(),
             // in the order the platforms are listed, not the order they were ticked
             selected = this.compositions.map { it.platform }.filter { it in this.selected },
+            twitterPremium = this.twitterPremium,
         )
 
     override val enabled: Boolean get() = !this.publishing && this.pluginReady && isPublishable(this.draft)
@@ -105,7 +109,13 @@ internal class AyrsharePlugin(scope: PublicationScope, name: String, private val
 
     private fun platformShortLabel(platform: String) = t("publications.plugins.${this.name}.platforms.$platform.shortLabel")
 
-    private fun formattedLimit(platform: String) = AYRSHARE_PLATFORM_LIMITS[platform]?.let { formatNumber(it) } ?: ""
+    private fun formattedLimit(platform: String) = ayrshareLimit(platform, this.twitterPremium)?.let { formatNumber(it) } ?: ""
+
+    // an unreadable setting leaves the limit where it was; it only ever loosens one
+    private suspend fun loadTwitterPremium() {
+        val page = runCatching { Mogul.settings.settings() }.getOrNull()?.firstOrNull { it.category == this.name } ?: return
+        this.twitterPremium = page.settings.firstOrNull { it.name == TWITTER_PREMIUM_SETTING }?.value == "true"
+    }
 
     // the ticked platforms are remembered in the browser, per plugin, and ticked again the
     // next time the composer starts
@@ -185,8 +195,11 @@ internal class AyrsharePlugin(scope: PublicationScope, name: String, private val
         LaunchedEffect(this) {
             refresh()
             restoreSelectedPlatforms()
+            loadTwitterPremium()
             this@AyrsharePlugin.pluginReady = isPluginReady()
         }
+        // the checkbox can be changed on the settings page while the composer is open elsewhere
+        ListenForNotification("setting-written-event") { coroutines.launch { loadTwitterPremium() } }
         this.readyEventCategory?.let { category ->
             ListenForNotification(category) { coroutines.launch { this@AyrsharePlugin.pluginReady = isPluginReady() } }
         }

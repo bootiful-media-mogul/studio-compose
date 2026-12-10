@@ -19,15 +19,26 @@ val AYRSHARE_PLATFORM_LIMITS: Map<String, Int> = mapOf(
     "twitter" to 280,
 )
 
+// an X account on Premium (or Premium Plus) takes long posts. X doesn't say which accounts
+// are, so it's the `twitterPremium` checkbox on the plugin's settings page
+const val TWITTER_PREMIUM_SETTING = "twitterPremium"
+
+const val TWITTER_PREMIUM_LIMIT = 25000
+
+fun ayrshareLimit(platform: String, twitterPremium: Boolean): Int? =
+    if (platform == "twitter" && twitterPremium) TWITTER_PREMIUM_LIMIT else AYRSHARE_PLATFORM_LIMITS[platform]
+
 /**
  * what the user has written for an Ayrshare post: one shared text, the platforms it goes
  * to, and the platforms that get their own text instead. a platform has its own text
  * exactly when it has a key in `overrides`, even if that text happens to match the shared.
+ * `twitterPremium` is whether the user has said their X account takes long posts.
  */
 data class AyrshareDraft(
     val shared: String,
     val selected: List<String>,
     val overrides: Map<String, String>,
+    val twitterPremium: Boolean = false,
 )
 
 fun isCustomized(draft: AyrshareDraft, platform: String): Boolean = draft.overrides.containsKey(platform)
@@ -36,7 +47,7 @@ fun effectiveText(draft: AyrshareDraft, platform: String): String =
     if (isCustomized(draft, platform)) draft.overrides.getValue(platform) else draft.shared
 
 fun charactersOver(draft: AyrshareDraft, platform: String): Int {
-    val max = AYRSHARE_PLATFORM_LIMITS[platform] ?: return 0
+    val max = ayrshareLimit(platform, draft.twitterPremium) ?: return 0
     return maxOf(0, effectiveText(draft, platform).length - max)
 }
 

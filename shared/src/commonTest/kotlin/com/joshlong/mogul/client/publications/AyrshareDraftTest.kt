@@ -58,6 +58,15 @@ class AyrshareDraftTest {
     }
 
     @Test
+    fun letsAPremiumXAccountRunTo25000CharactersAndNoOtherPlatform() {
+        val d = draft(shared = "x".repeat(1000)).copy(twitterPremium = true)
+        assertEquals(0, charactersOver(d, "twitter"))
+        assertEquals(700, charactersOver(d, "bluesky"))
+        assertEquals(1, charactersOver(d.copy(shared = "x".repeat(25001)), "twitter"))
+        assertEquals(720, charactersOver(d.copy(twitterPremium = false), "twitter"))
+    }
+
+    @Test
     fun isPublishableOnceAPlatformIsPickedAndNoneOfThemIsEmpty() {
         assertFalse(isPublishable(draft(selected = emptyList())))
         assertFalse(isPublishable(draft(shared = "  ")))
