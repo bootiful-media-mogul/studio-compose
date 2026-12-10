@@ -18,6 +18,7 @@ object Mogul {
 
     val mogul = MogulService(this.graphql)
     val wordpress = WordPressService(this.graphql)
+    val github = GithubService(this.graphql)
     val blogs = BlogsService(this.graphql)
     val search = SearchService(this.graphql)
     val jobs = JobsService(this.graphql)

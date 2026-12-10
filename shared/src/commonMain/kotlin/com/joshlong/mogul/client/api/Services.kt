@@ -719,6 +719,14 @@ class EntityContextsService(private val client: GraphQlClient) {
     }
 }
 
+class GithubService(private val client: GraphQlClient) {
+
+    /** the repositories the token in the settings can write to; none without one */
+    suspend fun repositories(): List<GithubRepository> = this.client.field(
+        "query { githubRepositories { fullName, defaultBranch, isPrivate } }", emptyMap(), "githubRepositories",
+    )
+}
+
 class WordPressService(private val client: GraphQlClient) {
 
     suspend fun wordPressStatus(): WordPressStatus = this.client.field(

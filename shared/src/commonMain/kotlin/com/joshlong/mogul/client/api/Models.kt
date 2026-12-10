@@ -321,6 +321,10 @@ data class Highlight(
 @Serializable
 data class EntityContext(val resolvedType: String, val context: Map<String, Long>)
 
+/** a repository the GitHub publisher's token can write to */
+@Serializable
+data class GithubRepository(val fullName: String = "", val defaultBranch: String? = null, val isPrivate: Boolean = false)
+
 @Serializable
 data class WordPressStatus(val displayName: String? = null, val connected: Boolean = false, val id: Long = 0)
 
