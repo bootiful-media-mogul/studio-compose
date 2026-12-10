@@ -2,18 +2,19 @@ package com.joshlong.mogul.client.publications
 
 import com.joshlong.mogul.client.api.AyrsharePublicationComposition
 
-// how long a post each platform takes. the labels live in the i18n messages
+// how long a post each platform takes, from ayrshare.com/docs/help-center/technical-support/character-limits.
+// the labels live in the i18n messages
 val AYRSHARE_PLATFORM_LIMITS: Map<String, Int> = mapOf(
     "gmb" to 1500,
     "facebook" to 63206,
     "linkedin" to 3000,
     "instagram" to 2200,
-    "telegram" to 4096,
-    "snapchat" to 80,
+    "telegram" to 1024,
+    "snapchat" to 500,
     "pinterest" to 500,
-    "threads" to 25000,
+    "threads" to 500,
     "youtube" to 5000,
-    "reddit" to 40000,
+    "reddit" to 5000,
     "bluesky" to 300,
     "tiktok" to 2200,
     "twitter" to 280,
