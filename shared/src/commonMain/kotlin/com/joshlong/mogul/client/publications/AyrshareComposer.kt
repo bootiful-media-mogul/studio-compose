@@ -2,6 +2,9 @@ package com.joshlong.mogul.client.publications
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -225,7 +228,7 @@ internal class AyrsharePlugin(scope: PublicationScope, name: String, private val
     }
 
     @Composable
-    private fun Badge(platform: String?, modifier: Modifier = Modifier) {
+    private fun Badge(platform: String?, modifier: Modifier = Modifier, removing: Boolean = false) {
         val badge = platform?.let { badgeFor(it) }
         Box(
             modifier
@@ -234,12 +237,13 @@ internal class AyrsharePlugin(scope: PublicationScope, name: String, private val
                 .background(badge?.let { Color(0xFF000000 or it.color) } ?: palette.chrome),
             contentAlignment = Alignment.Center,
         ) {
+            // a badge that a click would un-pick says so while it's hovered
             Text(
-                badge?.initials ?: "*",
+                if (removing) "×" else badge?.initials ?: "*",
                 color = badge?.let { Color(0xFF000000 or it.ink) } ?: palette.chromeInk,
                 fontFamily = fonts.display,
                 fontWeight = FontWeight.Bold,
-                fontSize = if (badge == null) TextSize.base else TextSize.xs,
+                fontSize = if (badge == null || removing) TextSize.base else TextSize.xs,
             )
         }
     }
@@ -282,7 +286,27 @@ internal class AyrsharePlugin(scope: PublicationScope, name: String, private val
                     }
                 }
             }
-            draft.selected.forEach { Badge(it, Modifier.align(Alignment.CenterVertically)) }
+            // a picked platform's badge is also the quickest way to un-pick it
+            val publishing = this@AyrsharePlugin.publishing
+            draft.selected.forEach { p ->
+                val interactions = remember(p) { MutableInteractionSource() }
+                val hovered by interactions.collectIsHoveredAsState()
+                Badge(
+                    p,
+                    Modifier
+                        .align(Alignment.CenterVertically)
+                        .clip(RoundedCornerShape(6.dp))
+                        .hoverable(interactions, enabled = !publishing)
+                        .clickable(
+                            interactionSource = interactions,
+                            indication = null,
+                            enabled = !publishing,
+                            onClickLabel = ct("deselect", "platform" to platformShortLabel(p)),
+                        ) { onChange(this@AyrsharePlugin.selected - p) }
+                        .then(if (publishing) Modifier else Modifier.pointerHoverIcon(PointerIcon.Hand)),
+                    removing = hovered && !publishing,
+                )
+            }
         }
     }
 
