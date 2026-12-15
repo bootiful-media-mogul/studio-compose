@@ -25,4 +25,22 @@ class TextDragTest {
         assertEquals("see x", insertDroppedText("see", 3, "x", singleLine = true))
         assertEquals("x see", insertDroppedText("see", 0, "x", singleLine = true))
     }
+
+    @Test
+    fun severalDroppedTextsEachLandAsOneWouldAfterTheOneBeforeIt() {
+        assertEquals("a\nb\n", insertDroppedTexts("", 0, listOf("a", "b")))
+        assertEquals("see a\nb\nnow", insertDroppedTexts("see now", 4, listOf("a", "b")))
+        assertEquals("see a\nb\nc\nnow", insertDroppedTexts("see  now", 3, listOf("a", "b", "c")))
+        assertEquals("see a\nb\n", insertDroppedTexts("see", 99, listOf("a", "b")))
+        assertEquals("see", insertDroppedTexts("see", 1, emptyList()))
+        assertEquals(insertDroppedText("see now", 4, "x"), insertDroppedTexts("see now", 4, listOf("x")))
+    }
+
+    @Test
+    fun severalDroppedTextsAreSpacedApartInASingleLineField() {
+        assertEquals("a b", insertDroppedTexts("", 0, listOf("a", "b"), singleLine = true))
+        assertEquals("see a b now", insertDroppedTexts("see now", 4, listOf("a", "b"), singleLine = true))
+        assertEquals("see a b now", insertDroppedTexts("seenow", 3, listOf("a", "b"), singleLine = true))
+        assertEquals("see a b", insertDroppedTexts("see", 3, listOf("a", "b"), singleLine = true))
+    }
 }

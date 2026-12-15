@@ -30,6 +30,7 @@ import com.joshlong.mogul.client.api.parseStringContext
 import com.joshlong.mogul.client.events.AppEvent
 import com.joshlong.mogul.client.events.Events
 import com.joshlong.mogul.client.i18n.t
+import com.joshlong.mogul.client.i18n.tc
 import com.joshlong.mogul.client.platform.browser
 import com.joshlong.mogul.client.theme.Gutter
 import com.joshlong.mogul.client.theme.TextSize
@@ -52,6 +53,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.minutes
+
+/** the [selected] of [notes], once each, in the order they're in */
+internal fun selectedIn(notes: List<Note>, selected: Set<Long>): List<Note> =
+    notes.filter { it.id in selected }.distinctBy { it.id }
 
 /** the api only takes absolute http(s) urls, since a note's url is shown as a link */
 internal fun isWebUrl(url: String): Boolean {
@@ -127,6 +132,28 @@ internal object NotesStore {
     var entityName by mutableStateOf("")
         private set
     var showDoneNotes by mutableStateOf(false)
+
+    /**
+     * notes can be picked out, so that dragging any one of those picked carries them all, and
+     * they land together, each as it would on its own
+     */
+    var selecting by mutableStateOf(false)
+        private set
+    var selected by mutableStateOf<Set<Long>>(emptySet())
+        private set
+
+    fun selecting(on: Boolean) {
+        this.selecting = on
+        if (!on) this.selected = emptySet()
+    }
+
+    fun select(id: Long, on: Boolean) {
+        this.selected = if (on) this.selected + id else this.selected - id
+    }
+
+    /** the picked notes still shown, in the order they're shown */
+    fun selectedNotes(): List<Note> =
+        selectedIn(this.entityNotes.takeIf { this.entityLoaded }.orEmpty() + this.mogulNotes, this.selected)
 
     // the composer
     var showComposer by mutableStateOf(false)
@@ -347,6 +374,7 @@ fun NotesPanel(modifier: Modifier = Modifier) {
                     .background(palette.rule)
             )
         }
+        val mobile = LocalLayoutWidth.current == LayoutWidth.Mobile
         MogulCheckbox(
             store.showDoneNotes,
             {
@@ -355,7 +383,14 @@ fun NotesPanel(modifier: Modifier = Modifier) {
             },
             t("notes.filters.show-done"),
             // in line with the sections' titles and their notes
-            Modifier.padding(horizontal = if (LocalLayoutWidth.current == LayoutWidth.Mobile) 0.dp else Gutter.full),
+            Modifier.padding(horizontal = if (mobile) 0.dp else Gutter.full),
+        )
+        // on a phone there are no grips to drag notes by, so nothing to pick them out for
+        if (!mobile) MogulCheckbox(
+            store.selecting,
+            { store.selecting(it) },
+            t("notes.filters.select"),
+            Modifier.padding(horizontal = Gutter.full),
         )
         if (store.entityLoaded) {
             NotesSection(
@@ -487,6 +522,10 @@ private fun NoteItem(
     }
 }
 
+/** what the ghost says while a note is dragged by itself */
+private fun dragLabel(note: Note): String =
+    note.title?.takeIf { it.isNotBlank() } ?: note.url?.takeIf { it.isNotBlank() } ?: note.note
+
 /** a note's fields, read-only, where the composer would put them */
 @Composable
 private fun NoteFields(
@@ -496,6 +535,12 @@ private fun NoteFields(
     onEdit: () -> Unit,
 ) {
     val done = note.done != null
+    val store = NotesStore
+    if (store.selecting) MogulCheckbox(
+        note.id in store.selected,
+        { store.select(note.id, it) },
+        t("notes.select.note"),
+    )
     note.title?.takeIf { it.isNotEmpty() }?.let {
         MogulReadOnlyField(it, label = t("notes.fields.title"))
     }
@@ -520,10 +565,12 @@ private fun NoteFields(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Gutter.half),
     ) {
-        DragHandle(
-            noteAsText(note),
-            label = note.title?.takeIf { it.isNotBlank() } ?: note.url?.takeIf { it.isNotBlank() } ?: note.note,
-        )
+        // a picked note's grip carries every picked note; any other's carries just its own
+        if (noteAsText(note) != null) DragHandle({
+            val picked = if (store.selecting && note.id in store.selected) store.selectedNotes() else listOf(note)
+            val label = if (picked.size > 1) tc("notes.drag.count", picked.size) else dragLabel(note)
+            picked.mapNotNull { noteAsText(it) } to label
+        })
         Checkbox(
             checked = done,
             onCheckedChange = onDone,

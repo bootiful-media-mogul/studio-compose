@@ -74,4 +74,11 @@ class NotesTest {
         assertEquals("[a \\[b\\]](https://x.io)", noteAsText(Note(title = "a [b]", url = "https://x.io")))
         assertNull(noteAsText(Note(title = " ", url = "", note = "  ")))
     }
+
+    @Test
+    fun pickedNotesAreTakenOnceEachInTheOrderTheyAreShown() {
+        val notes = listOf(Note(id = 3), Note(id = 1), Note(id = 2), Note(id = 1))
+        assertEquals(listOf(3L, 1L), selectedIn(notes, setOf(1L, 3L, 9L)).map { it.id })
+        assertEquals(emptyList(), selectedIn(notes, emptySet()))
+    }
 }
