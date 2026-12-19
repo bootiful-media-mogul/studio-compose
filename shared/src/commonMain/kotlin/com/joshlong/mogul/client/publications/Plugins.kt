@@ -61,6 +61,7 @@ val PLUGIN_ICONS: Map<String, PluginIcon> = mapOf(
     "mockPodcastEpisode" to PluginIcon.Png(Res.drawable.pub_mock),
     "wordpress" to PluginIcon.Png(Res.drawable.pub_wordpress_og),
     "github" to PluginIcon.Svg(MogulIcon.Git),
+    "micropub" to PluginIcon.Svg(MogulIcon.Link),
     "blogPostMarkdownFile" to PluginIcon.Png(Res.drawable.pub_download_blog_post_as_markdown),
     "audioFile" to PluginIcon.Svg(MogulIcon.AudioFile),
     "podcastEpisodeToBlogPost" to PluginIcon.Svg(MogulIcon.Rss),
@@ -350,6 +351,7 @@ internal fun pluginsFor(scope: PublicationScope): List<PublicationPlugin> = when
         BlogPostMarkdownFilePlugin(scope),
         WordpressPlugin(scope),
         GithubPlugin(scope),
+        MicropubPlugin(scope),
         AyrsharePlugin(scope, "blogPostAyrshare"),
     )
     "episode" -> listOf(
